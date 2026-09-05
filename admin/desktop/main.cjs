@@ -21,6 +21,26 @@ const { closeApplication } = require('./lib/shutdown.cjs')
 
 const SESSION_TOKEN = randomBytes(32).toString('hex')
 
+// 文件夹版（绿色版）：exe 同目录存在 data\ 时启用，所有数据/缓存按 exe 所在目录存放。
+// 必须在 app ready 与单实例锁之前设置：锁文件跟随各自的数据目录，
+// 文件夹版与安装版/便携版互不冲突，Chromium 缓存目录也会一并跟随。
+function portableRoot() {
+  if (!app.isPackaged) return null
+  const exeDir = path.dirname(process.execPath)
+  const dataDir = path.join(exeDir, 'data')
+  if (!fs.existsSync(dataDir)) return null
+  // 空的 data\ 目录也视为文件夹版：桌面端/后端会按需创建子目录。
+  return exeDir
+}
+
+const portableDir = portableRoot()
+if (portableDir) {
+  app.setPath('userData', portableDir)
+  // Chromium 的会话/缓存与崩溃转储目录也跟随 exe，保证整个文件夹可随意搬移。
+  app.setPath('sessionData', path.join(portableDir, 'session-data'))
+  app.setPath('crashDumps', path.join(portableDir, 'crash-dumps'))
+}
+
 // Only one desktop shell may own the fixed management port and session token.
 // A second launcher otherwise connects to the first launcher's API with a
 // different token and appears as a permanently disconnected console.
