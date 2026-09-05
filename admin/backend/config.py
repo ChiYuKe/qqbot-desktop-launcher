@@ -119,7 +119,12 @@ def _configured_project_path(env_name: str, setting_name: str, default: Path) ->
     configured = os.getenv(env_name)
     if configured:
         return Path(configured).expanduser()
-    return _relocate_project_path(_resource_paths.get(setting_name) or default)
+    candidate = _relocate_project_path(_resource_paths.get(setting_name) or default)
+    # 资源配置允许存相对路径（文件夹版把资源放在数据根目录内，方便整个目录搬移）。
+    # 这里统一按数据根解析成绝对路径，保证 env / 启动脚本拿到的都是绝对路径。
+    if not candidate.is_absolute():
+        candidate = ROOT / candidate
+    return candidate
 
 
 NONEBOT_DIR = _configured_project_path("NONEBOT_DIR", "nonebot_dir", DEFAULT_NONEBOT_DIR)
