@@ -80,12 +80,19 @@ class BotService:
             port += 1
         return port
 
-    def _ensure_fllbot_instance(self, port: int, exclude_bot_id: str = "") -> None:
+    def _ensure_single_fllbot(self, exclude_bot_id: str = "") -> None:
         """FLLBot 目前是单实例：一个进程、一份 data/，因此只允许一个账号使用它。"""
         others = [bot for bot in self.repository.list() if bot.id != exclude_bot_id and bot.framework == "fllbot"]
         if others:
             raise ValueError("FLLBot 目前只支持一个账号实例，请先切换或删除已有的 FLLBot 账号")
-        expected = fllbot_service.resolved_port()
+
+    @staticmethod
+    def _fllbot_port() -> int:
+        return fllbot_service.resolved_port()
+
+    def _ensure_fllbot_instance(self, port: int) -> None:
+        self._ensure_single_fllbot()
+        expected = self._fllbot_port()
         if int(port) != expected:
             raise ValueError(f"FLLBot 实例固定监听 {expected}，请把 OneBot 连接端口设为 {expected}")
 
@@ -172,7 +179,7 @@ class BotService:
         if not 1024 <= port <= 65535:
             raise ValueError("端口必须在 1024-65535 之间")
         if bot.framework == "fllbot" and port != fllbot_service.resolved_port():
-            raise ValueError(f"FLLBot 实例固定监听 {fllbot_service.resolved_port()}，请保持 OneBot 端口一致")
+            raise ValueError(f"FLLBot 固定使用端口 {fllbot_service.resolved_port()}，无需手动修改")
         if self.repository.exists_port(port, exclude_bot_id=bot_id):
             raise ConflictError(f"端口 {port} 已被其他 Bot 占用")
         self._write_script(Path(bot.script), bot.id, port, bot.framework)
@@ -187,16 +194,30 @@ class BotService:
         framework = framework.strip().lower()
         if framework not in FRAMEWORKS:
             raise ValueError("机器人框架必须是 NoneBot、AstrBot 或 FLLBot")
-        if framework == "fllbot":
-            self._ensure_fllbot_instance(bot.port, exclude_bot_id=bot_id)
         if self.manager.is_running(bot_id):
             raise ValueError("请先停止 Bot，再切换机器人框架")
+
+        note = ""
+        if framework == "fllbot":
+            self._ensure_single_fllbot(exclude_bot_id=bot_id)
+            expected = self._fllbot_port()
+            if int(bot.port) != expected:
+                # 切到 FLLBot 时端口由实例决定，顺手把账号端口带过去，免得用户再手动改一次。
+                if self.repository.exists_port(expected, exclude_bot_id=bot_id):
+                    raise ValueError(f"FLLBot 需要端口 {expected}，但该端口已被其他账号占用")
+                old_port = bot.port
+                self.repository.update_port(bot_id, expected)
+                bot = self.repository.get(bot_id) or bot
+                note = f"，并把 OneBot 端口从 {old_port} 调整为 {expected}"
+
         self._write_script(Path(bot.script), bot.id, bot.port, framework)
         self.repository.update_framework(bot_id, framework)
         updated = self.repository.get(bot_id)
         if updated:
             self.manager.napcat.sync_onebot_port(updated, runtime_config.ensure_onebot_access_token())
-        await self.event_bus.publish("INFO", bot.name, f"已切换机器人框架为 {framework_label(framework)}，重启 Bot 后生效")
+        await self.event_bus.publish(
+            "INFO", bot.name, f"已切换机器人框架为 {framework_label(framework)}{note}，重启 Bot 后生效"
+        )
 
     async def update_napcat_port(self, bot_id: str, port: int) -> None:
         bot = self.manager.get(bot_id)
