@@ -2362,11 +2362,3 @@ body { overflow: hidden; }
 .fllbot-multiselect label.disabled { opacity: .6; cursor: not-allowed; }
 .fllbot-multiselect input { width: auto; }
 
-/* FLLBot 进程控制 */
-.fllbot-process-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.fllbot-process-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; }
-.fllbot-process-dot.on { background: var(--green); }
-.fllbot-process-meta { color: var(--muted); font-size: 11px; }
-.fllbot-process-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.fllbot-process-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.fllbot-process-logs { margin-top: 10px; padding: 10px 12px; max-height: 260px; overflow: auto; color: var(--muted); background: var(--surface-strong); border: 1px solid var(--line); border-radius: 8px; font: 10px/1.7 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
