@@ -180,7 +180,21 @@ def _request(
             status = 503
         raise FllBotError(message, status=status) from error
     except URLError as error:
-        raise FllBotError(f"无法连接 FLLBot：{getattr(error, 'reason', error)}", status=503) from error
+        reason = getattr(error, "reason", error)
+        text = str(reason)
+        refused = (
+            isinstance(reason, ConnectionRefusedError)
+            or getattr(reason, "errno", None) in {10061, 111}
+            or "10061" in text
+            or "refused" in text.lower()
+        )
+        if refused:
+            raise FllBotError(
+                f"FLLBot 未启动：{base} 拒绝连接。请先运行 "
+                f"`python -m fllbot run --root <FLLBot 目录>`，再点刷新。",
+                status=503,
+            ) from error
+        raise FllBotError(f"无法连接 FLLBot：{reason}", status=503) from error
     except TimeoutError as error:
         raise FllBotError("FLLBot 响应超时", status=504) from error
 
