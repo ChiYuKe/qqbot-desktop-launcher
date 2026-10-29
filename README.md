@@ -106,7 +106,13 @@ cd admin
 （自研 QQ 机器人后端，默认监听 `127.0.0.1:6701`，与 NoneBot / AstrBot 并列作为机器人框架）。
 
 1. 侧边栏「服务 → FLLBot」选择 FLLBot 目录（含 `pyproject.toml` 与 `fllbot/`），
-   面板会自动读取该目录的 `data/admin_token.txt`，不需要手工填令牌
+   面板会自动读取该目录的 `data/admin_token.txt`，不需要手工填令牌。
+   推荐放在 `program\FLLBot`；如果仓库在别处，可以用目录联接指过来，避免复制 `.venv` 与 `data/`：
+
+   ```powershell
+   cmd /c mklink /J "program\FLLBot" "E:\path\to\FLLBot"
+   ```
+
 2. 启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
 3. 回到「插件管理 → FLLBot 插件」即可看到插件列表、启停和配置
 4. 顶部「切换 WebUI」里还有 **FLLBot WebUI**：内嵌打开 FLLBot 自带的 `/ui` 控制台
