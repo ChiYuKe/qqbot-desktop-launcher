@@ -42,6 +42,9 @@ CONSOLE_PLUGIN_SETTINGS_FILE = DATA_DIR / "console-plugin-settings.json"
 # 管理服务行为设置，当前只有“退出时是否保留 Bot 进程”。
 BEHAVIOR_SETTINGS_FILE = DATA_DIR / "behavior-settings.json"
 ASTRBOT_PASSWORD_STORE_FILE = DATA_DIR / "astrbot-dashboard-passwords.json"
+# FLLBot 后端连接配置（地址 + DPAPI 保护的 admin token）。
+FLLBOT_CONFIG_FILE = DATA_DIR / "fllbot.json"
+DEFAULT_FLLBOT_BASE_URL = "http://127.0.0.1:6701"
 
 DEFAULT_NONEBOT_DIR = PROGRAM_DIR / "NoneBot"
 DEFAULT_ASTRBOT_DIR = PROGRAM_DIR / "AstrBot"
@@ -89,6 +92,26 @@ def set_keep_bot_processes_on_exit(enabled: bool) -> dict[str, bool]:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     BEHAVIOR_SETTINGS_FILE.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return behavior_settings()
+
+
+def load_fllbot_connection() -> dict[str, str]:
+    """读取 FLLBot 连接配置；token 保持 DPAPI 密文，由调用方按需解出。"""
+    try:
+        raw = json.loads(FLLBOT_CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        "base_url": str(raw.get("base_url") or ""),
+        "token_secret": str(raw.get("token_secret") or ""),
+    }
+
+
+def save_fllbot_connection(base_url: str, token_secret: str) -> dict[str, str]:
+    payload = {"version": 1, "base_url": str(base_url), "token_secret": str(token_secret or "")}
+    _write_json_atomic(FLLBOT_CONFIG_FILE, payload)
+    return payload
 
 
 def _relocate_project_path(raw_path: object) -> Path:

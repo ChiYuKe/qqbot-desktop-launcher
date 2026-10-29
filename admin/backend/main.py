@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.api.routes import router as api_router
+from backend.api.fllbot_routes import router as fllbot_router
 from backend.config import API_HOST, API_PORT, DATABASE_FILE, EVENT_LOG_FILE, LEGACY_CONFIG_FILE, PROCESS_LOG_DIR
 from backend.database.repository import BotRepository
 from backend.database.stats_repository import MessageStatsRepository
@@ -129,6 +130,7 @@ def create_app() -> FastAPI:
     application.add_middleware(SessionAuthMiddleware)
     application.add_middleware(RequestContextMiddleware)
     application.include_router(api_router)
+    application.include_router(fllbot_router)
     application.include_router(websocket_router)
     application.include_router(assets_router)
     return application

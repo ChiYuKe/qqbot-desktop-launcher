@@ -7,6 +7,7 @@ import { EMPTY_PLUGIN_FRAMEWORKS, openExternal } from '../lib/bot.js'
 import { MarkdownDocument } from '../lib/markdown.jsx'
 import { getPluginSettingsComponent, getPluginSettingsSchema } from '../lib/console-plugins.js'
 import { AutoSettingsForm } from '../settings/auto-plugin-settings.jsx'
+import { FllbotPluginPanel } from './fllbot-plugins.jsx'
 
 // 插件管理页：NoneBot 插件、AstrBot 插件、控制台插件三个 tab 切换。
 export function PluginPage({ framework = 'nonebot', onFrameworkChange, frameworks = EMPTY_PLUGIN_FRAMEWORKS, consolePlugins = [], refreshing, onRefresh, busy, onToggle, onToggleConsolePlugin, onInstallConsolePlugin, onOpenPluginPage, favorites = {}, onToggleFavorite }) {
@@ -15,6 +16,7 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
   const [detailPlugin, setDetailPlugin] = useState(null)
   const [settingsPlugin, setSettingsPlugin] = useState(null)
   const [documentation, setDocumentation] = useState({ loading: false, error: '', filename: 'README.md', exists: false, markdown: '' })
+  const [fllbotCount, setFllbotCount] = useState(0)
 
   useEffect(() => {
     if (!detailPlugin) return undefined
@@ -51,6 +53,7 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
 
   const isConsole = framework === 'console'
   const isAstrBot = framework === 'astrbot'
+  const isFllbot = framework === 'fllbot'
   const current = isConsole ? null : frameworks[framework] || EMPTY_PLUGIN_FRAMEWORKS[framework]
   const plugins = current?.plugins || []
   const project = current?.project || null
@@ -58,16 +61,20 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
   const enabledCount = plugins.filter((plugin) => plugin.enabled).length
   const metadataCount = plugins.filter((plugin) => plugin.metadata_available).length
   const directoryManaged = !isConsole && project?.configuration === 'directory'
-  const projectPath = isConsole
-    ? `已安装 ${consolePlugins.length} 个控制台插件`
-    : isAstrBot
-      ? (projects.length ? projects.map((item) => `${item.bot_name || item.bot_id}：${item.path}`).join(' · ') : '暂无 AstrBot 实例')
-      : (project?.path || 'NoneBot 项目尚未配置')
-  const pluginDirectories = isConsole
-    ? 'plugins/ 目录'
-    : isAstrBot
-      ? (projects.length ? projects.map((item) => `${item.bot_name || item.bot_id}：${item.path}/plugins`).join('、') : '来自 AstrBot 实例的 data/plugins')
-      : (project?.plugin_dirs?.length ? `插件目录：${project.plugin_dirs.join('、')}` : '来自 NoneBot 项目配置与本地插件目录')
+  const projectPath = isFllbot
+    ? 'FLLBot 后端 · 通过管理服务代理访问'
+    : isConsole
+      ? `已安装 ${consolePlugins.length} 个控制台插件`
+      : isAstrBot
+        ? (projects.length ? projects.map((item) => `${item.bot_name || item.bot_id}：${item.path}`).join(' · ') : '暂无 AstrBot 实例')
+        : (project?.path || 'NoneBot 项目尚未配置')
+  const pluginDirectories = isFllbot
+    ? '来自运行中的 FLLBot 实例'
+    : isConsole
+      ? 'plugins/ 目录'
+      : isAstrBot
+        ? (projects.length ? projects.map((item) => `${item.bot_name || item.bot_id}：${item.path}/plugins`).join('、') : '来自 AstrBot 实例的 data/plugins')
+        : (project?.plugin_dirs?.length ? `插件目录：${project.plugin_dirs.join('、')}` : '来自 NoneBot 项目配置与本地插件目录')
 
   const expandedId = expanded.framework === framework ? expanded.id : ''
   const discoveredSummary = isConsole
@@ -78,13 +85,14 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
     ['nonebot', 'NoneBot 插件'],
     ['astrbot', 'AstrBot 插件'],
     ['console', '控制台插件'],
+    ['fllbot', 'FLLBot 插件'],
   ]
 
   return <><section className="plugin-page">
     <header className="plugin-page-header">
       <div>
         <div className="eyebrow">
-          {isConsole ? '控制台插件' : isAstrBot ? 'AstrBot 插件' : 'NoneBot 插件'}
+          {isFllbot ? 'FLLBot 插件' : isConsole ? '控制台插件' : isAstrBot ? 'AstrBot 插件' : 'NoneBot 插件'}
         </div>
         <h1>插件管理</h1>
         <p data-tooltip={projectPath}>{projectPath}</p>
@@ -97,13 +105,13 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
         const favoriteKey = PLUGIN_FRAMEWORK_FAVORITE_KEYS[key]
         const favorite = Boolean(favorites[key])
         return <div key={key} className={`plugin-framework-tab-group ${framework === key ? 'active' : ''}`}>
-          <button type="button" role="tab" aria-selected={framework === key} className={`plugin-framework-tab ${framework === key ? 'active' : ''}`} onClick={() => { onFrameworkChange?.(key); setDetailPlugin(null) }}>{label}<span>{key === 'console' ? consolePlugins.length : frameworks[key]?.plugins?.length || 0}</span></button>
+          <button type="button" role="tab" aria-selected={framework === key} className={`plugin-framework-tab ${framework === key ? 'active' : ''}`} onClick={() => { onFrameworkChange?.(key); setDetailPlugin(null) }}>{label}<span>{key === 'console' ? consolePlugins.length : key === 'fllbot' ? fllbotCount : frameworks[key]?.plugins?.length || 0}</span></button>
           <button type="button" className={`plugin-framework-favorite ${favorite ? 'active' : ''}`} onClick={() => onToggleFavorite?.(favoriteKey)} aria-pressed={favorite} aria-label={favorite ? `取消收藏${label}` : `收藏${label}`} data-tooltip={favorite ? `取消收藏${label}` : `收藏${label}`}><Star size={15} fill={favorite ? 'currentColor' : 'none'} /></button>
         </div>
       })}
     </div>
 
-    {isConsole ? <>
+    {isFllbot ? <FllbotPluginPanel onCountChange={setFllbotCount} /> : isConsole ? <>
       <div className="plugin-summary">
         <div><span>插件总数</span><strong>{consolePlugins.length}</strong></div>
         <div><span>前端页面</span><strong>{consolePlugins.filter((p) => p.frontend).length}</strong></div>

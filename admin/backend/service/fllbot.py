@@ -1,0 +1,219 @@
+"""FLLBot 后端代理。
+
+控制台面板不能直接跨端口访问 FLLBot（前端 CSP 只放行本机 6700），
+同时也不应该把 FLLBot 的 admin token 交给渲染进程。因此由管理服务
+代客请求，并复用 ``security.secrets`` 用 DPAPI 保存令牌。
+
+只允许连接回环地址：FLLBot 是本地后端，代理不应变成任意 URL 转发器。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlparse
+from urllib.request import Request as UrlRequest, urlopen
+
+import backend.config as runtime_config
+from backend.security.secrets import protect_secret, reveal_secret
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class FllBotError(RuntimeError):
+    """代理调用失败；``status`` 会透传给 HTTPException。"""
+
+    def __init__(self, message: str, *, status: int = 502) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+# --------------------------------------------------------------------------- #
+# 连接配置
+# --------------------------------------------------------------------------- #
+
+
+def normalize_base_url(value: str) -> str:
+    raw = str(value or "").strip().rstrip("/")
+    if not raw:
+        raise FllBotError("请填写 FLLBot 地址", status=400)
+    if not raw.startswith(("http://", "https://")):
+        raw = f"http://{raw}"
+    parsed = urlparse(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise FllBotError("FLLBot 地址格式不正确", status=400)
+    if (parsed.hostname or "").lower() not in _LOOPBACK_HOSTS:
+        raise FllBotError("只允许连接本机 FLLBot（127.0.0.1 / localhost）", status=400)
+    return raw
+
+
+def connection_info() -> dict[str, Any]:
+    record = runtime_config.load_fllbot_connection()
+    base_url = record.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL
+    return {
+        "base_url": base_url,
+        "token_configured": bool(record.get("token_secret")),
+        "configured": bool(record.get("base_url") and record.get("token_secret")),
+        "default_base_url": runtime_config.DEFAULT_FLLBOT_BASE_URL,
+    }
+
+
+def save_connection(base_url: str, token: str | None = None) -> dict[str, Any]:
+    """保存连接配置；``token`` 为 ``None`` 时保留已保存的令牌。"""
+    base = normalize_base_url(base_url)
+    current = runtime_config.load_fllbot_connection()
+    secret = current.get("token_secret", "")
+    if token is not None:
+        secret = protect_secret(token.strip()) if token.strip() else ""
+    runtime_config.save_fllbot_connection(base, secret)
+    return connection_info()
+
+
+# --------------------------------------------------------------------------- #
+# 代理请求
+# --------------------------------------------------------------------------- #
+
+
+def _build_path(path: str, query: dict[str, Any] | None = None) -> str:
+    if not query:
+        return path
+    params = {key: value for key, value in query.items() if value is not None and value != ""}
+    if not params:
+        return path
+    return f"{path}?{urlencode(params)}"
+
+
+def _request(
+    method: str,
+    path: str,
+    *,
+    body: dict[str, Any] | None = None,
+    timeout: float = 10.0,
+) -> Any:
+    """同步请求 FLLBot；由 :func:`request` 放到线程里执行。"""
+    record = runtime_config.load_fllbot_connection()
+    base = record.get("base_url") or ""
+    if not base:
+        raise FllBotError("尚未配置 FLLBot 地址", status=400)
+
+    try:
+        token = reveal_secret(record.get("token_secret", ""))
+    except RuntimeError as error:
+        raise FllBotError(f"无法解密已保存的 FLLBot 令牌：{error}", status=500) from error
+
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    request = UrlRequest(f"{base}{path}", data=data, headers=headers, method=method)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+    except HTTPError as error:
+        detail = ""
+        try:
+            payload = json.loads(error.read().decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            payload = {}
+        if isinstance(payload, dict):
+            detail = str(payload.get("detail") or payload.get("msg") or "")
+        message = detail or f"FLLBot 返回 HTTP {error.code}"
+        status = 401 if error.code == 401 else 502
+        if error.code == 503:
+            status = 503
+        raise FllBotError(message, status=status) from error
+    except URLError as error:
+        raise FllBotError(f"无法连接 FLLBot：{getattr(error, 'reason', error)}", status=503) from error
+    except TimeoutError as error:
+        raise FllBotError("FLLBot 响应超时", status=504) from error
+
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError) as error:
+        raise FllBotError("FLLBot 返回了非 JSON 内容", status=502) from error
+
+
+async def request(
+    method: str,
+    path: str,
+    *,
+    body: dict[str, Any] | None = None,
+    timeout: float = 10.0,
+) -> Any:
+    return await asyncio.to_thread(_request, method, path, body=body, timeout=timeout)
+
+
+# --------------------------------------------------------------------------- #
+# 便捷封装
+# --------------------------------------------------------------------------- #
+
+
+async def health() -> dict[str, Any]:
+    return await request("GET", "/api/health", timeout=5.0)
+
+
+async def status() -> dict[str, Any]:
+    return await request("GET", "/api/status", timeout=8.0)
+
+
+async def plugins(group_id: int | None = None) -> list[dict[str, Any]]:
+    data = await request("GET", _build_path("/api/plugins", {"group_id": group_id}))
+    return data if isinstance(data, list) else []
+
+
+async def groups() -> list[dict[str, Any]]:
+    data = await request("GET", "/api/groups")
+    return data if isinstance(data, list) else []
+
+
+async def plugin_settings(name: str, group_id: int | None = None) -> dict[str, Any]:
+    path = _build_path(
+        f"/api/plugins/{quote(str(name), safe='')}/settings",
+        {"group_id": group_id},
+    )
+    return await request("GET", path)
+
+
+async def update_plugin_settings(
+    name: str,
+    values: dict[str, Any],
+    group_id: int | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"values": values}
+    if group_id is not None:
+        payload["group_id"] = group_id
+    return await request("PATCH", f"/api/plugins/{quote(str(name), safe='')}/settings", body=payload)
+
+
+async def set_plugin_enabled(
+    name: str,
+    enabled: bool,
+    group_id: int | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {"enabled": bool(enabled)}
+    if group_id is not None:
+        payload["group_id"] = group_id
+    return await request("POST", f"/api/plugins/{quote(str(name), safe='')}/enabled", body=payload)
+
+
+__all__ = [
+    "FllBotError",
+    "connection_info",
+    "groups",
+    "health",
+    "normalize_base_url",
+    "plugin_settings",
+    "plugins",
+    "request",
+    "save_connection",
+    "set_plugin_enabled",
+    "status",
+    "update_plugin_settings",
+]

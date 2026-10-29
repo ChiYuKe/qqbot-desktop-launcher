@@ -33,6 +33,7 @@ QQBot Desktop Launcher 是一个面向 Windows 的个人本地 QQ Bot 快速启�
 - 在 NapCat WebUI、AstrBot WebUI 和插件 WebUI 之间切换，嵌入式页面可收起为可拖拽悬浮球
 - 选择或一键配置 NoneBot、AstrBot 和 NapCat 运行资源
 - 管理 NoneBot 与 AstrBot 的插件信息
+- 管理 FLLBot 插件：连接本机 FLLBot 后端，按插件声明的 schema 自动渲染配置表单（全局与按群覆盖）
 - 支持浅色、深色和系统主题，以及主题插件包
 - 桌面控制台插件扩展：plugins/ 目录下的插件可新增导航页面、后端接口、配置弹窗（声明式 settings.json 自动渲染表单）和顶部 WebUI 菜单项，无需重新打包
 - 账号、日志、资源路径和运行配置保存在本机
@@ -98,6 +99,23 @@ cd admin
 5. 点击启动，根据日志中的二维码或安全验证完成登录。
 
 资源配置完成后，路径会保存在本机 `data/admin/resources.json`，账号数据库默认位于 `data/admin/bots.db`。这些文件属于本地运行数据，不应上传到 Git。
+
+## FLLBot 插件接入
+
+面板的「插件管理 → FLLBot 插件」可以直接管理本机运行的 FLLBot 后端
+（自研 QQ 机器人后端，默认监听 `127.0.0.1:6701`，与 NoneBot / AstrBot 并列作为机器人框架）。
+
+1. 先启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
+2. 在面板里填写地址（默认 `http://127.0.0.1:6701`）和管理令牌
+3. 令牌在 FLLBot 的 `data/admin_token.txt`，或首次启动日志里；保存后即可看到插件列表
+
+实现要点：
+
+- 面板不直接跨端口访问 FLLBot（前端 CSP 只放行 6700），而是经管理服务代理
+  `/api/fllbot/*`，令牌用 Windows DPAPI 加密后存在 `data/admin/fllbot.json`，不会回传到页面
+- 只允许连接回环地址（`127.0.0.1` / `localhost`），避免代理被当成任意 URL 转发器
+- 配置弹窗完全由插件声明的 schema 驱动（bool / int / float / text / select / 多选 / 列表、
+  密文不回显），支持切换「全局默认」或指定群做覆盖；保存后直接写入 FLLBot 的 SQLite
 
 ## Windows 打包
 
