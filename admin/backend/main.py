@@ -14,7 +14,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.api.routes import router as api_router
 from backend.api.fllbot_routes import router as fllbot_router
-from backend.config import API_HOST, API_PORT, DATABASE_FILE, EVENT_LOG_FILE, LEGACY_CONFIG_FILE, PROCESS_LOG_DIR
+from backend.config import API_HOST, API_PORT, DATABASE_FILE, EVENT_LOG_FILE, LEGACY_CONFIG_FILE, PROCESS_LOG_DIR, keep_bot_processes_on_exit
 from backend.database.repository import BotRepository
 from backend.database.stats_repository import MessageStatsRepository
 from backend.domain.errors import DomainError
@@ -23,6 +23,7 @@ from backend.manager.bot_manager import BotManager
 from backend.plugin.console_plugin import ConsolePluginRegistry, assets_router
 from backend.plugin.registry import PluginRegistry
 from backend.service.bot_service import BotService
+from backend.service.fllbot_process import manager as fllbot_process_manager
 from backend.security.session import request_authorized
 from backend.websocket.routes import router as websocket_router
 
@@ -90,6 +91,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # the process work early keeps the shutdown window short.
         await manager.shutdown()
         await app.state.bot_service.shutdown()
+        await fllbot_process_manager.shutdown(keep_processes=keep_bot_processes_on_exit())
         app.state.console_plugin_registry.shutdown_all()
         await event_bus.stop()
 

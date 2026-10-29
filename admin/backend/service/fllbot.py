@@ -62,6 +62,14 @@ def _resolve_token() -> tuple[str, str]:
     return (token, "file") if token else ("", "none")
 
 
+def resolved_port() -> int:
+    """FLLBot 端口：取连接配置里的 base_url，缺省 6701。"""
+    record = runtime_config.load_fllbot_connection()
+    base = str(record.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL).rstrip("/")
+    parsed = urlparse(base)
+    return parsed.port or (443 if parsed.scheme == "https" else 80)
+
+
 def connection_info() -> dict[str, Any]:
     record = runtime_config.load_fllbot_connection()
     base_url = record.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL

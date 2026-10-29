@@ -11,7 +11,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from backend.service import fllbot
+from backend.service import fllbot, fllbot_process
 
 router = APIRouter(prefix="/api/fllbot", tags=["fllbot"])
 
@@ -31,8 +31,8 @@ class FllbotPluginSettingsPayload(BaseModel):
     group_id: int | None = Field(default=None, ge=1)
 
 
-def _translate(error: fllbot.FllBotError) -> HTTPException:
-    return HTTPException(status_code=error.status, detail=str(error))
+def _translate(error: Exception) -> HTTPException:
+    return HTTPException(status_code=getattr(error, "status", 500), detail=str(error))
 
 
 @router.get("/connection")
@@ -111,3 +111,31 @@ async def read_groups() -> list[dict[str, Any]]:
         return await fllbot.groups()
     except fllbot.FllBotError as error:
         raise _translate(error) from error
+
+
+@router.get("/process")
+async def read_process() -> dict[str, Any]:
+    """FLLBot 进程状态（managed / external / 未运行）。"""
+    return fllbot_process.manager.status()
+
+
+@router.post("/process/start")
+async def start_process() -> dict[str, Any]:
+    try:
+        return await fllbot_process.manager.start()
+    except fllbot_process.ProcessError as error:
+        raise _translate(error) from error
+
+
+@router.post("/process/stop")
+async def stop_process() -> dict[str, Any]:
+    try:
+        return await fllbot_process.manager.stop()
+    except fllbot_process.ProcessError as error:
+        raise _translate(error) from error
+
+
+@router.get("/process/logs")
+async def read_process_logs(lines: int = Query(default=120, ge=10, le=1000)) -> dict[str, Any]:
+    manager = fllbot_process.manager
+    return {"path": str(manager.log_path), "lines": manager.logs(lines)}
