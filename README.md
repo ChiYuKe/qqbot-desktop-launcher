@@ -109,6 +109,8 @@ cd admin
    面板会自动读取该目录的 `data/admin_token.txt`，不需要手工填令牌
 2. 启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
 3. 回到「插件管理 → FLLBot 插件」即可看到插件列表、启停和配置
+4. 顶部「切换 WebUI」里还有 **FLLBot WebUI**：内嵌打开 FLLBot 自带的 `/ui` 控制台
+   （运行状态、连接、插件、日志），令牌同样由管理服务代填
 
 实现要点：
 

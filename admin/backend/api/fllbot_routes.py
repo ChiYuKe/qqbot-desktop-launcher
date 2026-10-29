@@ -48,6 +48,12 @@ async def write_connection(payload: FllbotConnectionPayload) -> dict[str, Any]:
         raise _translate(error) from error
 
 
+@router.get("/webui")
+async def read_webui() -> dict[str, Any]:
+    """可直接嵌入 iframe 的 FLLBot 控制台地址。"""
+    return fllbot.webui_target()
+
+
 @router.get("/status")
 async def read_status() -> dict[str, Any]:
     """轻量探活；离线时返回 ``online: false`` 而不是错误码，方便面板直接渲染。"""

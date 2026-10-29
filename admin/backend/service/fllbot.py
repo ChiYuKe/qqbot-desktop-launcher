@@ -96,6 +96,32 @@ def save_connection(base_url: str, token: str | None = None) -> dict[str, Any]:
     return connection_info()
 
 
+def webui_target() -> dict[str, Any]:
+    """返回可直接嵌入 iframe 的 FLLBot 控制台地址（带令牌参数）。"""
+    info = connection_info()
+    base = str(info.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL).rstrip("/")
+    parsed = urlparse(base)
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    if not info.get("token_configured"):
+        return {
+            "available": False,
+            "url": "",
+            "port": port,
+            "reason": "尚未读取到 FLLBot 令牌，请先在「服务 → FLLBot」选择目录或手动填写",
+        }
+    try:
+        token, _ = _resolve_token()
+    except FllBotError as error:
+        return {"available": False, "url": "", "port": port, "reason": str(error)}
+    return {
+        "available": True,
+        "url": f"{base}/ui?token={quote(token, safe='')}",
+        "port": port,
+        "reason": "",
+    }
+
+
 # --------------------------------------------------------------------------- #
 # 代理请求
 # --------------------------------------------------------------------------- #
@@ -242,4 +268,5 @@ __all__ = [
     "set_plugin_enabled",
     "status",
     "update_plugin_settings",
+    "webui_target",
 ]

@@ -74,6 +74,14 @@ function App() {
   const [embeddedWebUi, setEmbeddedWebUi] = useState(null)
   const [embeddedWebUiMinimized, setEmbeddedWebUiMinimized] = useState(false)
   const [webUiLaunching, setWebUiLaunching] = useState('')
+  const [fllbotWebUi, setFllbotWebUi] = useState(null)
+  useEffect(() => {
+    let active = true
+    api('/api/fllbot/webui')
+      .then((data) => { if (active) setFllbotWebUi(data) })
+      .catch(() => { if (active) setFllbotWebUi(null) })
+    return () => { active = false }
+  }, [])
   const [notificationState, setNotificationState] = useState(readNotificationState)
   const [notificationOpen, setNotificationOpen] = useState(false)
   const returnPageRef = useRef('QQ 账号')
@@ -398,6 +406,22 @@ function App() {
     () => bots.find((bot) => bot.id === selectedBotId) || bots[0] || null,
     [bots, selectedBotId],
   )
+
+  const openFllbotWebUi = async () => {
+    setWebUiMenuOpen(false)
+    setWebUiLaunching('FLLBot WebUI')
+    try {
+      const target = await api('/api/fllbot/webui')
+      setFllbotWebUi(target)
+      if (!target?.available || !target?.url) throw new Error(target?.reason || 'FLLBot WebUI 暂不可用')
+      setEmbeddedWebUiMinimized(false)
+      setEmbeddedWebUi({ url: target.url, title: 'FLLBot WebUI', kind: 'fllbot', port: target.port })
+    } catch (error) {
+      notify(error.message || '无法打开 FLLBot WebUI')
+    } finally {
+      setWebUiLaunching('')
+    }
+  }
 
   const openWebUi = async (kind, botOverride = selectedBot) => {
     const target = webUiTarget(botOverride, kind)
@@ -773,7 +797,7 @@ function App() {
   return <div className="app-shell">
     {webUiLaunching && <div className="webui-launch-backdrop" role="status" aria-live="polite"><div className="webui-launch-dialog"><div className="webui-launch-icon"><Loader2 size={22} className="spin" /></div><div><strong>正在启动 {webUiLaunching}</strong><span>正在准备本机 WebUI，首次启动可能需要一点时间</span></div></div></div>}
      <header className="app-topbar">
-      <div className="topbar-brand-wrap" ref={webUiMenuRef}><button type="button" className={`topbar-brand ${webUiMenuOpen ? 'open' : ''}`} onClick={() => setWebUiMenuOpen(value => !value)} aria-haspopup="menu" aria-expanded={webUiMenuOpen}><span>QQ 控制台</span><ChevronDown size={14} /></button>{webUiMenuOpen && <div className="webui-switcher" role="menu"><div className="webui-switcher-heading">切换 WebUI{selectedBot && <small>{selectedBot.name}</small>}</div>{selectedBot ? <><WebUiMenuItem icon={Server} label="NapCat WebUI" port={selectedBot.napcat_port || 6099} onClick={() => openWebUi('napcat')} /><WebUiMenuItem icon={Bot} label="AstrBot WebUI" port={astrbotDashboardPort(selectedBot.napcat_port || 6099)} disabled={selectedBot.framework !== 'astrbot'} disabledText="当前账号未使用 AstrBot" onClick={() => openWebUi('astrbot')} /></> : <div className="webui-switcher-empty">请先创建或选择一个 QQ 账号</div>}{pluginWebUiItems.map((item) => <WebUiMenuItem key={item.id} icon={item.icon} label={item.label} port={item.port} disabled={item.disabled || Boolean(webUiLaunching)} disabledText={webUiLaunching ? '正在启动 WebUI…' : item.disabledText} onClick={() => launchPluginWebUi(item)} />)}</div>}</div>
+      <div className="topbar-brand-wrap" ref={webUiMenuRef}><button type="button" className={`topbar-brand ${webUiMenuOpen ? 'open' : ''}`} onClick={() => setWebUiMenuOpen(value => !value)} aria-haspopup="menu" aria-expanded={webUiMenuOpen}><span>QQ 控制台</span><ChevronDown size={14} /></button>{webUiMenuOpen && <div className="webui-switcher" role="menu"><div className="webui-switcher-heading">切换 WebUI{selectedBot && <small>{selectedBot.name}</small>}</div>{selectedBot ? <><WebUiMenuItem icon={Server} label="NapCat WebUI" port={selectedBot.napcat_port || 6099} onClick={() => openWebUi('napcat')} /><WebUiMenuItem icon={Bot} label="AstrBot WebUI" port={astrbotDashboardPort(selectedBot.napcat_port || 6099)} disabled={selectedBot.framework !== 'astrbot'} disabledText="当前账号未使用 AstrBot" onClick={() => openWebUi('astrbot')} /></> : <div className="webui-switcher-empty">请先创建或选择一个 QQ 账号</div>}<WebUiMenuItem icon={Cable} label="FLLBot WebUI" port={fllbotWebUi?.port || 6701} disabled={Boolean(fllbotWebUi && !fllbotWebUi.available)} disabledText={fllbotWebUi?.reason || 'FLLBot 未配置'} onClick={openFllbotWebUi} />{pluginWebUiItems.map((item) => <WebUiMenuItem key={item.id} icon={item.icon} label={item.label} port={item.port} disabled={item.disabled || Boolean(webUiLaunching)} disabledText={webUiLaunching ? '正在启动 WebUI…' : item.disabledText} onClick={() => launchPluginWebUi(item)} />)}</div>}</div>
       <div className="topbar-actions"><button className={`topbar-action ${unreadNotificationCount ? 'has-unread' : ''}`} onClick={openNotificationCenter} aria-label={unreadNotificationCount ? `通知，有${unreadNotificationCount}条未读` : '通知'} data-tooltip={unreadNotificationCount ? `${unreadNotificationCount} 条未读通知` : '通知'}><Bell size={16} />{unreadNotificationCount > 0 && <i className="notification-dot" aria-hidden="true" />}</button><span className={`service-pill ${online ? 'online' : ''}`}><i />{online ? '本机服务正常' : '等待连接'}</span><WindowControls /></div>
     </header>
 
