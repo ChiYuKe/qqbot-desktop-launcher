@@ -2362,3 +2362,24 @@ body { overflow: hidden; }
 .fllbot-multiselect label.disabled { opacity: .6; cursor: not-allowed; }
 .fllbot-multiselect input { width: auto; }
 
+/* 插件说明（README） */
+.fllbot-readme-modal { width: min(760px, 92vw); max-height: 84vh; display: flex; flex-direction: column; padding: 22px 24px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .18); }
+.fllbot-readme-body { min-height: 0; margin-top: 14px; overflow: auto; }
+.fllbot-readme { color: var(--ink); font-size: 12px; line-height: 1.75; }
+.fllbot-readme h1, .fllbot-readme h2, .fllbot-readme h3, .fllbot-readme h4 { margin: 18px 0 8px; line-height: 1.35; }
+.fllbot-readme h1 { font-size: 18px; }
+.fllbot-readme h2 { font-size: 15px; }
+.fllbot-readme h3 { font-size: 13px; }
+.fllbot-readme p { margin: 8px 0; }
+.fllbot-readme ul, .fllbot-readme ol { margin: 8px 0; padding-left: 22px; }
+.fllbot-readme li { margin: 3px 0; }
+.fllbot-readme code { padding: 1px 5px; border-radius: 5px; background: var(--surface-strong); font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px; }
+.fllbot-readme pre { margin: 10px 0; padding: 12px 14px; overflow: auto; background: var(--surface-strong); border: 1px solid var(--line); border-radius: 8px; }
+.fllbot-readme pre code { padding: 0; background: none; font-size: 11px; line-height: 1.7; }
+.fllbot-readme table { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: 11px; }
+.fllbot-readme th, .fllbot-readme td { padding: 6px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.fllbot-readme th { background: var(--surface-strong); font-weight: 650; }
+.fllbot-readme blockquote { margin: 10px 0; padding: 6px 12px; color: var(--muted); border-left: 3px solid var(--line); }
+.fllbot-readme hr { margin: 16px 0; border: 0; border-top: 1px solid var(--line); }
+.fllbot-readme a { color: var(--accent); text-decoration: none; }
+

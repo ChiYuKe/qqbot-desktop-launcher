@@ -255,6 +255,10 @@ async def plugin_settings(name: str, group_id: int | None = None) -> dict[str, A
     return await request("GET", path)
 
 
+async def plugin_readme(name: str) -> dict[str, Any]:
+    return await request("GET", f"/api/plugins/{quote(str(name), safe='')}/readme")
+
+
 async def update_plugin_settings(
     name: str,
     values: dict[str, Any],
@@ -283,6 +287,7 @@ __all__ = [
     "groups",
     "health",
     "normalize_base_url",
+    "plugin_readme",
     "plugin_settings",
     "plugins",
     "request",

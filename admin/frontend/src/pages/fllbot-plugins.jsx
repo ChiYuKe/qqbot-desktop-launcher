@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Cable, Power, Puzzle, RefreshCw, Settings } from 'lucide-react'
+import { BookOpen, Cable, Power, Puzzle, RefreshCw, Settings, X } from 'lucide-react'
 import { StatusPill } from '../components.jsx'
 import { DEFAULT_FLLBOT_BASE, fllbotApi, pluginSettingFields } from '../lib/fllbot.js'
+import { renderMarkdown } from '../lib/markdown.js'
 import { FllbotPluginSettingsModal } from '../settings/fllbot-plugin-settings.jsx'
 
 /**
@@ -19,6 +20,17 @@ export function FllbotPluginPanel({ onCountChange }) {
   const [busy, setBusy] = useState('')
   const [savingConnection, setSavingConnection] = useState(false)
   const [settingsPlugin, setSettingsPlugin] = useState(null)
+  const [readme, setReadme] = useState(null)
+
+  const openReadme = async (plugin) => {
+    setReadme({ plugin, content: '', error: '', loading: true })
+    try {
+      const data = await fllbotApi.pluginReadme(plugin.name)
+      setReadme({ plugin, content: String(data?.content || ''), error: '', loading: false })
+    } catch (reason) {
+      setReadme({ plugin, content: '', error: reason.message || '读取插件说明失败', loading: false })
+    }
+  }
 
   const refresh = useCallback(async () => {
     setBusy('refresh')
@@ -207,6 +219,9 @@ export function FllbotPluginPanel({ onCountChange }) {
               </div>
             </div>
             <div className="plugin-row-actions">
+              {plugin.has_readme ? <button type="button" className="secondary" onClick={() => openReadme(plugin)} disabled={Boolean(busy)}>
+                <BookOpen size={14} />说明
+              </button> : null}
               {fields.length
                 ? <button type="button" className="secondary" onClick={() => setSettingsPlugin(plugin)} disabled={Boolean(busy)}>
                   <Settings size={14} />配置
@@ -234,5 +249,25 @@ export function FllbotPluginPanel({ onCountChange }) {
       groups={groups}
       onClose={() => setSettingsPlugin(null)}
     /> : null}
+
+    {readme ? <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setReadme(null)}>
+      <div className="fllbot-readme-modal" role="dialog" aria-modal="true" aria-label={`${readme.plugin.name} 说明`}>
+        <div className="modal-header">
+          <div>
+            <div className="eyebrow">插件说明</div>
+            <h2>{readme.plugin.name}</h2>
+            <p>v{readme.plugin.version} · {readme.plugin.description || '未提供描述'}</p>
+          </div>
+          <button type="button" className="modal-close" onClick={() => setReadme(null)} aria-label="关闭说明"><X size={18} /></button>
+        </div>
+        <div className="fllbot-readme-body">
+          {readme.loading ? <p className="plugin-managed">正在读取 README…</p> : null}
+          {readme.error ? <p className="plugin-settings-error">{readme.error}</p> : null}
+          {!readme.loading && !readme.error
+            ? <div className="fllbot-readme" dangerouslySetInnerHTML={{ __html: renderMarkdown(readme.content) }} />
+            : null}
+        </div>
+      </div>
+    </div> : null}
   </div>
 }

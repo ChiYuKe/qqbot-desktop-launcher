@@ -414,8 +414,10 @@ function App() {
       const target = await api('/api/fllbot/webui')
       setFllbotWebUi(target)
       if (!target?.available || !target?.url) throw new Error(target?.reason || 'FLLBot WebUI 暂不可用')
+      const resolvedTheme = document.documentElement.dataset.theme
+      const url = resolvedTheme === 'light' || resolvedTheme === 'dark' ? `${target.url}&theme=${resolvedTheme}` : target.url
       setEmbeddedWebUiMinimized(false)
-      setEmbeddedWebUi({ url: target.url, title: 'FLLBot WebUI', kind: 'fllbot', port: target.port })
+      setEmbeddedWebUi({ url, title: 'FLLBot WebUI', kind: 'fllbot', port: target.port })
     } catch (error) {
       notify(error.message || '无法打开 FLLBot WebUI')
     } finally {

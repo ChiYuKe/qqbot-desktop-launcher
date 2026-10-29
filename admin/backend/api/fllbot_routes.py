@@ -111,3 +111,11 @@ async def read_groups() -> list[dict[str, Any]]:
         return await fllbot.groups()
     except fllbot.FllBotError as error:
         raise _translate(error) from error
+
+
+@router.get("/plugins/{name}/readme")
+async def read_plugin_readme(name: str) -> dict[str, Any]:
+    try:
+        return await fllbot.plugin_readme(name)
+    except fllbot.FllBotError as error:
+        raise _translate(error) from error
