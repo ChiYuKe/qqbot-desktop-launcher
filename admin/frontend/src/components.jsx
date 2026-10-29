@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-  Bell, Bot, Check, ChevronDown, CircleHelp, Download, ExternalLink, Eye, EyeOff, FolderGit2, Image as ImageIcon,
+  Bell, Bot, Cable, Check, ChevronDown, CircleHelp, Download, ExternalLink, Eye, EyeOff, FolderGit2, Image as ImageIcon,
   LayoutDashboard, ListChecks, Minimize2, Maximize2, Plus, SquareTerminal, Star, X,
 } from 'lucide-react'
 import { fetchAuthenticatedBlob } from './lib/api.js'
@@ -50,6 +50,7 @@ export function NavItem({ icon: Icon, label, active, onClick, favoriteKey, favor
 export const frameworkOptions = [
   { value: 'nonebot', label: 'NoneBot', description: 'Python 机器人框架', icon: SquareTerminal },
   { value: 'astrbot', label: 'AstrBot', description: 'Agent 与插件框架', icon: Bot },
+  { value: 'fllbot', label: 'FLLBot', description: '自建 OneBot 后端', icon: Cable },
 ]
 
 export function FrameworkSelect({ value, onChange, disabled = false }) {

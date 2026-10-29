@@ -9,12 +9,15 @@ from backend.config import DEFAULT_NAPCAT_PORT, SCRIPT_DIR
 from backend.database.repository import BotRepository
 from backend.database.stats_repository import MessageStatsRepository
 from backend.domain.errors import ConflictError
-from backend.domain.models import BotConfig
+from backend.domain.models import BotConfig, framework_label
 from backend.event.bus import EventBus
 from backend.manager.bot_manager import BotManager
 from backend.security.secrets import protect_secret
+from backend.service import fllbot as fllbot_service
 from backend.service.cache_service import CacheService
 from backend.service.resource_setup import ResourceSetupManager
+
+FRAMEWORKS = {"nonebot", "astrbot", "fllbot"}
 
 
 class BotService:
@@ -49,12 +52,14 @@ class BotService:
         framework = framework.strip().lower()
         if not name or not re.fullmatch(r"\d{5,20}", qq):
             raise ValueError("Bot 名称不能为空，QQ 号必须是 5-20 位数字")
-        if framework not in {"nonebot", "astrbot"}:
-            raise ValueError("机器人框架必须是 NoneBot 或 AstrBot")
+        if framework not in FRAMEWORKS:
+            raise ValueError("机器人框架必须是 NoneBot、AstrBot 或 FLLBot")
         if self.repository.exists_port(port):
             raise ConflictError(f"端口 {port} 已被占用")
         if self.repository.exists_qq(qq):
             raise ConflictError("这个 QQ 号已经存在")
+        if framework == "fllbot":
+            self._ensure_fllbot_instance(port)
         selected_napcat_port = napcat_port or self._next_napcat_port()
         if not 1024 <= selected_napcat_port <= 65535:
             raise ValueError("NapCat WebUI 端口必须在 1024-65535 之间")
@@ -74,6 +79,15 @@ class BotService:
         while port in used and port < 65535:
             port += 1
         return port
+
+    def _ensure_fllbot_instance(self, port: int, exclude_bot_id: str = "") -> None:
+        """FLLBot 目前是单实例：一个进程、一份 data/，因此只允许一个账号使用它。"""
+        others = [bot for bot in self.repository.list() if bot.id != exclude_bot_id and bot.framework == "fllbot"]
+        if others:
+            raise ValueError("FLLBot 目前只支持一个账号实例，请先切换或删除已有的 FLLBot 账号")
+        expected = fllbot_service.resolved_port()
+        if int(port) != expected:
+            raise ValueError(f"FLLBot 实例固定监听 {expected}，请把 OneBot 连接端口设为 {expected}")
 
     def _create_script(self, bot_id: str, port: int, framework: str) -> Path:
         SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
@@ -101,6 +115,18 @@ class BotService:
                 + '$env:PYTHONUTF8 = "1"\n'
                 + '$env:PYTHONUNBUFFERED = "1"\n'
                 + '& $python (Join-Path $astrbot "main.py")\n'
+            )
+        elif framework == "fllbot":
+            content = (
+                root
+                + '$fllbot = if ($env:QQ_FLLBOT_DIR) { $env:QQ_FLLBOT_DIR } else { Join-Path $root "program\\FLLBot" }\n'
+                + '$python = Join-Path $fllbot ".venv\\Scripts\\python.exe"\n'
+                + 'if (-not (Test-Path $python)) { $python = "python" }\n'
+                + 'Set-Location $fllbot\n'
+                + '$env:PYTHONIOENCODING = "utf-8"\n'
+                + '$env:PYTHONUTF8 = "1"\n'
+                + '$env:PYTHONUNBUFFERED = "1"\n'
+                + f'& $python -m fllbot run --root $fllbot --port {port}\n'
             )
         else:
             content = (
@@ -145,6 +171,8 @@ class BotService:
         bot = self.manager.get(bot_id)
         if not 1024 <= port <= 65535:
             raise ValueError("端口必须在 1024-65535 之间")
+        if bot.framework == "fllbot" and port != fllbot_service.resolved_port():
+            raise ValueError(f"FLLBot 实例固定监听 {fllbot_service.resolved_port()}，请保持 OneBot 端口一致")
         if self.repository.exists_port(port, exclude_bot_id=bot_id):
             raise ConflictError(f"端口 {port} 已被其他 Bot 占用")
         self._write_script(Path(bot.script), bot.id, port, bot.framework)
@@ -157,8 +185,10 @@ class BotService:
     async def update_framework(self, bot_id: str, framework: str) -> None:
         bot = self.manager.get(bot_id)
         framework = framework.strip().lower()
-        if framework not in {"nonebot", "astrbot"}:
-            raise ValueError("机器人框架必须是 NoneBot 或 AstrBot")
+        if framework not in FRAMEWORKS:
+            raise ValueError("机器人框架必须是 NoneBot、AstrBot 或 FLLBot")
+        if framework == "fllbot":
+            self._ensure_fllbot_instance(bot.port, exclude_bot_id=bot_id)
         if self.manager.is_running(bot_id):
             raise ValueError("请先停止 Bot，再切换机器人框架")
         self._write_script(Path(bot.script), bot.id, bot.port, framework)
@@ -166,7 +196,7 @@ class BotService:
         updated = self.repository.get(bot_id)
         if updated:
             self.manager.napcat.sync_onebot_port(updated, runtime_config.ensure_onebot_access_token())
-        await self.event_bus.publish("INFO", bot.name, f"已切换机器人框架为 {framework.title()}，重启 Bot 后生效")
+        await self.event_bus.publish("INFO", bot.name, f"已切换机器人框架为 {framework_label(framework)}，重启 Bot 后生效")
 
     async def update_napcat_port(self, bot_id: str, port: int) -> None:
         bot = self.manager.get(bot_id)

@@ -27,7 +27,7 @@ class BotCreatePayload(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     qq: str = Field(min_length=5, max_length=20)
     port: int = Field(ge=1024, le=65535)
-    framework: str = Field(default="nonebot", pattern="^(nonebot|astrbot)$")
+    framework: str = Field(default="nonebot", pattern="^(nonebot|astrbot|fllbot)$")
     napcat_port: int | None = Field(default=None, ge=1024, le=65535)
     password: str | None = Field(default=None, max_length=256)
 
@@ -49,7 +49,7 @@ class BotPortPayload(BaseModel):
 
 
 class BotFrameworkPayload(BaseModel):
-    framework: str = Field(pattern="^(nonebot|astrbot)$")
+    framework: str = Field(pattern="^(nonebot|astrbot|fllbot)$")
 
 
 class ResourcePathPayload(BaseModel):

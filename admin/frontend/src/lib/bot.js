@@ -66,6 +66,10 @@ export function astrbotDashboardPort(napcatPort) {
   return candidate <= 65535 ? candidate : Math.max(1024, port - 1000)
 }
 
+export function frameworkLabel(value) {
+  return { nonebot: 'NoneBot', astrbot: 'AstrBot', fllbot: 'FLLBot' }[value] || 'NoneBot'
+}
+
 export function webUiTarget(bot, kind) {
   if (!bot) return null
   if (kind === 'napcat') {

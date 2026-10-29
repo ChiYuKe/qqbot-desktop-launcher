@@ -3,6 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+FRAMEWORK_LABELS = {"nonebot": "NoneBot", "astrbot": "AstrBot", "fllbot": "FLLBot"}
+
+
+def framework_label(framework: str) -> str:
+    return FRAMEWORK_LABELS.get(framework or "nonebot", framework or "NoneBot")
+
 
 @dataclass(frozen=True)
 class BotConfig:

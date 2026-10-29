@@ -15,7 +15,7 @@ from backend.adapter.process import find_listening_process, terminate_processes
 from backend.database.repository import BotRepository
 from backend.database.stats_repository import MessageStatsRepository, parse_process_log_timestamp
 from backend.domain.errors import BotNotFoundError, ConflictError, OperationError
-from backend.domain.models import BotConfig
+from backend.domain.models import BotConfig, framework_label
 from backend.event.bus import EventBus
 import backend.config as runtime_config
 
@@ -339,8 +339,8 @@ class BotManager:
         elif napcat is not None and runtime.login_state == "disconnected":
             # NapCat can remain alive after the framework process exits. Do
             # not present that orphaned protocol process as a successful start.
-            framework_label = "AstrBot" if bot.framework == "astrbot" else "NoneBot"
-            runtime.last_error = f"{framework_label} 未监听端口 {bot.port}"
+            label = framework_label(bot.framework)
+            runtime.last_error = f"{label} 未监听端口 {bot.port}"
             status = "error"
         elif napcat is not None:
             status = "starting"
@@ -354,7 +354,7 @@ class BotManager:
             "qq": bot.qq,
             "port": bot.port,
             "framework": bot.framework,
-            "framework_label": "AstrBot" if bot.framework == "astrbot" else "NoneBot",
+            "framework_label": framework_label(bot.framework),
             "napcat_port": bot.napcat_port,
             "status": status,
             "state": status,
@@ -583,7 +583,7 @@ class BotManager:
         self._invalidate_probe(bot.id)
 
     async def _wait_for_framework_ready(self, bot: BotConfig, timeout: float | None = None) -> None:
-        framework_label = "AstrBot" if bot.framework == "astrbot" else "NoneBot"
+        label = framework_label(bot.framework)
         startup_timeout = timeout if timeout is not None else (
             ASTRBOT_STARTUP_TIMEOUT if bot.framework == "astrbot" else DEFAULT_FRAMEWORK_STARTUP_TIMEOUT
         )
@@ -593,10 +593,10 @@ class BotManager:
                 return
             if self.onebot.tracked_process(bot.id) is None:
                 raise OperationError(
-                    f"Bot「{bot.name}」重启失败：{framework_label} 进程已退出，端口 {bot.port} 未监听"
+                    f"Bot「{bot.name}」重启失败：{label} 进程已退出，端口 {bot.port} 未监听"
                 )
             await asyncio.sleep(0.25)
-        raise OperationError(f"Bot「{bot.name}」重启超时：{framework_label} 未在端口 {bot.port} 监听")
+        raise OperationError(f"Bot「{bot.name}」重启超时：{label} 未在端口 {bot.port} 监听")
 
     async def _wait_for_napcat_ready(self, bot: BotConfig, timeout: float = 20.0) -> None:
         deadline = time.monotonic() + timeout
@@ -609,7 +609,7 @@ class BotManager:
         raise OperationError(f"Bot「{bot.name}」重启超时：NapCat 进程未保持运行")
 
     async def _wait_for_ready(self, bot: BotConfig, timeout: float | None = None) -> None:
-        framework_label = "AstrBot" if bot.framework == "astrbot" else "NoneBot"
+        label = framework_label(bot.framework)
         startup_timeout = timeout if timeout is not None else (
             ASTRBOT_STARTUP_TIMEOUT if bot.framework == "astrbot" else DEFAULT_FRAMEWORK_STARTUP_TIMEOUT
         )
@@ -623,11 +623,11 @@ class BotManager:
                 return
             if not framework_ready and self.onebot.tracked_process(bot.id) is None:
                 raise OperationError(
-                    f"Bot「{bot.name}」启动失败：{framework_label} 进程已退出，端口 {bot.port} 未监听"
+                    f"Bot「{bot.name}」启动失败：{label} 进程已退出，端口 {bot.port} 未监听"
                 )
             await asyncio.sleep(0.25)
         if not framework_ready:
-            raise OperationError(f"Bot「{bot.name}」启动超时：{framework_label} 未在端口 {bot.port} 监听")
+            raise OperationError(f"Bot「{bot.name}」启动超时：{label} 未在端口 {bot.port} 监听")
         raise OperationError(f"Bot「{bot.name}」启动超时：NapCat 进程未保持运行")
 
     async def _stop_now(self, bot: BotConfig) -> None:

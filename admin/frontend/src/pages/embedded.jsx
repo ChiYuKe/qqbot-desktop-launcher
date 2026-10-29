@@ -19,7 +19,7 @@ export function EmbeddedWebUiPage({ target, onClose, onMinimize }) {
       <div className="embedded-webui-actions"><button type="button" className="soft-button embedded-webui-minimize" onClick={onMinimize} aria-label="收起为悬浮球" data-tooltip="收起为悬浮球"><Minimize2 size={14} /></button><button type="button" className="soft-button" onClick={refresh} aria-label="刷新 WebUI" data-tooltip="刷新"><RefreshCw size={14} /></button><button type="button" className="soft-button embedded-webui-external" onClick={() => openExternal(target.url)}><ExternalLink size={13} />外部打开</button></div>
     </div>
     <div className="embedded-webui-frame-wrap">
-      {loading && <div className="embedded-webui-loading">正在加载 {target.kind === 'napcat' ? 'NapCat WebUI' : target.kind === 'astrbot' ? 'AstrBot WebUI' : target.title}…</div>}
+      {loading && <div className="embedded-webui-loading">正在加载 {target.kind === 'napcat' ? 'NapCat WebUI' : target.kind === 'astrbot' ? 'AstrBot WebUI' : target.kind === 'fllbot' ? 'FLLBot WebUI' : target.title}…</div>}
       <iframe key={`${target.url}-${frameKey}`} title={target.title} src={target.url} onLoad={() => setLoadedUrl(target.url)} />
     </div>
   </section>
