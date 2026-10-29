@@ -117,7 +117,13 @@ export function FllbotPluginPanel({ onCountChange }) {
       <div className="fllbot-connect-head">
         <div>
           <strong>FLLBot 后端</strong>
-          <small>{connection?.configured ? '连接信息已保存在本机，令牌不会回传到页面。' : '首次使用：填写 FLLBot 地址与管理令牌。'}</small>
+          <small>
+            {connection?.token_source === 'file'
+              ? '令牌已从 FLLBot 目录的 data/admin_token.txt 自动读取。'
+              : connection?.configured
+                ? '连接信息已保存在本机，令牌不会回传到页面。'
+                : '首次使用：填写 FLLBot 地址与管理令牌，或先在「服务 → FLLBot」选择目录自动读取。'}
+          </small>
         </div>
         <StatusPill label={statusLabel} state={status.online ? 'green' : 'muted'} />
       </div>
@@ -138,7 +144,7 @@ export function FllbotPluginPanel({ onCountChange }) {
             type="password"
             value={draftToken}
             onChange={(event) => setDraftToken(event.target.value)}
-            placeholder={connection?.token_configured ? '已保存，留空表示不修改' : 'data/admin_token.txt 中的内容'}
+            placeholder={connection?.token_configured ? (connection?.token_source === 'file' ? '已从 FLLBot 目录自动读取' : '已保存，留空表示不修改') : 'data/admin_token.txt 中的内容'}
             autoComplete="off"
             spellCheck={false}
             disabled={savingConnection}
@@ -152,7 +158,7 @@ export function FllbotPluginPanel({ onCountChange }) {
         </button>
       </div>
       <small className="fllbot-connect-hint">
-        令牌见 FLLBot 的 data/admin_token.txt 或首次启动日志；由管理服务用 Windows DPAPI 加密保存。
+        令牌见 FLLBot 的 data/admin_token.txt 或首次启动日志；配置「服务 → FLLBot」目录后可自动读取，手动填写的令牌由管理服务用 Windows DPAPI 加密保存。
       </small>
       {hint ? <div className="plugin-settings-error" role="alert">{hint}</div> : null}
     </section>

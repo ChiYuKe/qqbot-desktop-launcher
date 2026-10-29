@@ -49,19 +49,44 @@ def normalize_base_url(value: str) -> str:
     return raw
 
 
+def _resolve_token() -> tuple[str, str]:
+    """返回 ``(token, 来源)``：优先已保存令牌，其次 FLLBot 目录里的 admin_token.txt。"""
+    record = runtime_config.load_fllbot_connection()
+    secret = record.get("token_secret", "")
+    if secret:
+        try:
+            return reveal_secret(secret), "saved"
+        except RuntimeError as error:
+            raise FllBotError(f"无法解密已保存的 FLLBot 令牌：{error}", status=500) from error
+    token = runtime_config.fllbot_token_from_dir()
+    return (token, "file") if token else ("", "none")
+
+
 def connection_info() -> dict[str, Any]:
     record = runtime_config.load_fllbot_connection()
     base_url = record.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL
+    try:
+        token, source = _resolve_token()
+    except FllBotError:
+        token, source = "", "error"
+    resource_dir = runtime_config.FLLBOT_DIR
     return {
         "base_url": base_url,
-        "token_configured": bool(record.get("token_secret")),
-        "configured": bool(record.get("base_url") and record.get("token_secret")),
+        "token_configured": bool(token),
+        "token_source": source,
+        "configured": bool(base_url and token),
         "default_base_url": runtime_config.DEFAULT_FLLBOT_BASE_URL,
+        "resource_dir": str(resource_dir),
+        "resource_valid": (resource_dir / "fllbot" / "__init__.py").is_file(),
     }
 
 
 def save_connection(base_url: str, token: str | None = None) -> dict[str, Any]:
-    """保存连接配置；``token`` 为 ``None`` 时保留已保存的令牌。"""
+    """保存连接配置。
+
+    ``token`` 为 ``None`` 时保留已保存的令牌；传空串表示清除，改用
+    FLLBot 目录下 ``data/admin_token.txt`` 自动读取。
+    """
     base = normalize_base_url(base_url)
     current = runtime_config.load_fllbot_connection()
     secret = current.get("token_secret", "")
@@ -94,14 +119,15 @@ def _request(
 ) -> Any:
     """同步请求 FLLBot；由 :func:`request` 放到线程里执行。"""
     record = runtime_config.load_fllbot_connection()
-    base = record.get("base_url") or ""
+    # 还没手工保存过地址时，用默认的 127.0.0.1:6701；配置了 FLLBot 目录即可直接连通。
+    base = record.get("base_url") or runtime_config.DEFAULT_FLLBOT_BASE_URL
     if not base:
         raise FllBotError("尚未配置 FLLBot 地址", status=400)
 
     try:
-        token = reveal_secret(record.get("token_secret", ""))
-    except RuntimeError as error:
-        raise FllBotError(f"无法解密已保存的 FLLBot 令牌：{error}", status=500) from error
+        token, _ = _resolve_token()
+    except FllBotError:
+        raise
 
     data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
     headers = {"Accept": "application/json"}

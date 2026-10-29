@@ -105,14 +105,16 @@ cd admin
 面板的「插件管理 → FLLBot 插件」可以直接管理本机运行的 FLLBot 后端
 （自研 QQ 机器人后端，默认监听 `127.0.0.1:6701`，与 NoneBot / AstrBot 并列作为机器人框架）。
 
-1. 先启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
-2. 在面板里填写地址（默认 `http://127.0.0.1:6701`）和管理令牌
-3. 令牌在 FLLBot 的 `data/admin_token.txt`，或首次启动日志里；保存后即可看到插件列表
+1. 侧边栏「服务 → FLLBot」选择 FLLBot 目录（含 `pyproject.toml` 与 `fllbot/`），
+   面板会自动读取该目录的 `data/admin_token.txt`，不需要手工填令牌
+2. 启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
+3. 回到「插件管理 → FLLBot 插件」即可看到插件列表、启停和配置
 
 实现要点：
 
 - 面板不直接跨端口访问 FLLBot（前端 CSP 只放行 6700），而是经管理服务代理
-  `/api/fllbot/*`，令牌用 Windows DPAPI 加密后存在 `data/admin/fllbot.json`，不会回传到页面
+  `/api/fllbot/*`；手动填写的令牌用 Windows DPAPI 加密后存在 `data/admin/fllbot.json`，
+  不会回传到页面，未手动填写时回退到 FLLBot 目录里的 `admin_token.txt`
 - 只允许连接回环地址（`127.0.0.1` / `localhost`），避免代理被当成任意 URL 转发器
 - 配置弹窗完全由插件声明的 schema 驱动（bool / int / float / text / select / 多选 / 列表、
   密文不回显），支持切换「全局默认」或指定群做覆盖；保存后直接写入 FLLBot 的 SQLite

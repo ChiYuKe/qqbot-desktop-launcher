@@ -48,6 +48,7 @@ DEFAULT_FLLBOT_BASE_URL = "http://127.0.0.1:6701"
 
 DEFAULT_NONEBOT_DIR = PROGRAM_DIR / "NoneBot"
 DEFAULT_ASTRBOT_DIR = PROGRAM_DIR / "AstrBot"
+DEFAULT_FLLBOT_DIR = PROGRAM_DIR / "FLLBot"
 DEFAULT_NAPCAT_DIR = NAPCAT_ROOT / "app" / "NapCat.44498.Shell"
 _ASTRBOT_PBKDF2_ITERATIONS = 600_000
 _ASTRBOT_PBKDF2_SALT_BYTES = 16
@@ -114,6 +115,18 @@ def save_fllbot_connection(base_url: str, token_secret: str) -> dict[str, str]:
     return payload
 
 
+def fllbot_token_file(directory: Path | None = None) -> Path:
+    return (directory or FLLBOT_DIR) / "data" / "admin_token.txt"
+
+
+def fllbot_token_from_dir(directory: Path | None = None) -> str:
+    """读取 FLLBot 首次启动生成的 admin token；目录未配置时返回空串。"""
+    try:
+        return fllbot_token_file(directory).read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
 def _relocate_project_path(raw_path: object) -> Path:
     """Rebase a persisted project path when the whole project was moved.
 
@@ -152,6 +165,7 @@ def _configured_project_path(env_name: str, setting_name: str, default: Path) ->
 
 NONEBOT_DIR = _configured_project_path("NONEBOT_DIR", "nonebot_dir", DEFAULT_NONEBOT_DIR)
 ASTRBOT_DIR = _configured_project_path("ASTRBOT_DIR", "astrbot_dir", DEFAULT_ASTRBOT_DIR)
+FLLBOT_DIR = _configured_project_path("FLLBOT_DIR", "fllbot_dir", DEFAULT_FLLBOT_DIR)
 
 
 def _resolve_napcat_paths(configured_path: Path) -> tuple[Path, Path]:
@@ -730,6 +744,8 @@ def resource_status() -> dict[str, object]:
     installer = napcat_installer_path()
     nonebot_valid = (NONEBOT_DIR / "bot.py").exists() and (NONEBOT_DIR / "pyproject.toml").exists()
     astrbot_valid = (ASTRBOT_DIR / "main.py").exists() and (ASTRBOT_DIR / "pyproject.toml").exists()
+    fllbot_valid = (FLLBOT_DIR / "pyproject.toml").exists() and (FLLBOT_DIR / "fllbot" / "__init__.py").exists()
+    fllbot_token = fllbot_token_file()
     napcat_launcher_exists = napcat_exe.exists()
     napcat_qq_exists = qq_exe is not None
     napcat_valid = napcat_launcher_exists and napcat_qq_exists
@@ -741,6 +757,14 @@ def resource_status() -> dict[str, object]:
         "setup_scope": "per-resource",
         "nonebot": {"path": str(NONEBOT_DIR), "exists": NONEBOT_DIR.exists(), "valid": nonebot_valid},
         "astrbot": {"path": str(ASTRBOT_DIR), "exists": ASTRBOT_DIR.exists(), "valid": astrbot_valid},
+        "fllbot": {
+            "path": str(FLLBOT_DIR),
+            "exists": FLLBOT_DIR.exists(),
+            "valid": fllbot_valid,
+            "token_file": str(fllbot_token),
+            "token_file_exists": fllbot_token.is_file(),
+            "config_file_exists": (FLLBOT_DIR / "config.toml").is_file(),
+        },
         "napcat": {
             "path": str(NAPCAT_DIR),
             "exists": NAPCAT_DIR.exists(),
@@ -757,19 +781,21 @@ def resource_status() -> dict[str, object]:
             "nonebot": str(DEFAULT_NONEBOT_DIR),
             "astrbot": str(DEFAULT_ASTRBOT_DIR),
             "napcat": str(DEFAULT_NAPCAT_DIR),
+            "fllbot": str(DEFAULT_FLLBOT_DIR),
         },
         "official": {
             "nonebot": "https://nonebot.dev/docs/quick-start",
             "astrbot": "https://docs.astrbot.app/deploy/astrbot/cli.html",
             "napcat": "https://github.com/NapNeko/NapCatQQ/releases",
+            "fllbot": "",
         },
     }
 
 
 def set_resource_path(kind: str, path: str) -> dict[str, object]:
-    global NONEBOT_DIR, ASTRBOT_DIR, NAPCAT_DIR, NAPCAT_EXE, NAPCAT_QQ_EXE, _resource_paths
-    if kind not in {"nonebot", "astrbot", "napcat"}:
-        raise ValueError("资源类型必须是 nonebot、astrbot 或 napcat")
+    global NONEBOT_DIR, ASTRBOT_DIR, FLLBOT_DIR, NAPCAT_DIR, NAPCAT_EXE, NAPCAT_QQ_EXE, _resource_paths
+    if kind not in {"nonebot", "astrbot", "napcat", "fllbot"}:
+        raise ValueError("资源类型必须是 nonebot、astrbot、napcat 或 fllbot")
     candidate = Path(path).expanduser().resolve()
     if kind == "nonebot":
         if not (candidate / "bot.py").exists() or not (candidate / "pyproject.toml").exists():
@@ -781,6 +807,11 @@ def set_resource_path(kind: str, path: str) -> dict[str, object]:
             raise ValueError("选择的目录不是有效的 AstrBot 项目目录（缺少 main.py 或 pyproject.toml）")
         ASTRBOT_DIR = candidate
         _resource_paths["astrbot_dir"] = str(candidate)
+    elif kind == "fllbot":
+        if not (candidate / "pyproject.toml").exists() or not (candidate / "fllbot" / "__init__.py").exists():
+            raise ValueError("选择的目录不是有效的 FLLBot 目录（缺少 pyproject.toml 或 fllbot/__init__.py）")
+        FLLBOT_DIR = candidate
+        _resource_paths["fllbot_dir"] = str(candidate)
     elif kind == "napcat":
         candidate, executable = _resolve_napcat_paths(candidate)
         if not executable.exists():

@@ -18,6 +18,7 @@ export const OFFICIAL_RESOURCE_URLS = {
   napcat: 'https://github.com/NapNeko/NapCatQQ/releases',
   nonebot: 'https://nonebot.dev/docs/quick-start',
   astrbot: 'https://docs.astrbot.app/deploy/astrbot/cli.html',
+  fllbot: '',
 }
 export const RESOURCE_SETUP_POLL_INTERVAL_MS = 750
 export const PLUGIN_FRAMEWORK_FAVORITE_KEYS = {
@@ -40,8 +41,9 @@ export const favoritePageDefinitions = [
   { key: 'page:NapCat', label: 'NapCat', icon: Server },
   { key: 'page:NoneBot', label: 'NoneBot', icon: SquareTerminal },
   { key: 'page:AstrBot', label: 'AstrBot', icon: Bot },
+  { key: 'page:FLLBot', label: 'FLLBot', icon: Cable },
 ]
-export const SECONDARY_PAGE_NAMES = new Set(['系统设置', 'NapCat', 'NoneBot', 'AstrBot'])
+export const SECONDARY_PAGE_NAMES = new Set(['系统设置', 'NapCat', 'NoneBot', 'AstrBot', 'FLLBot'])
 export const FONT_OPTIONS = [
   { value: 'system', label: '系统默认', description: 'HarmonyOS Sans SC', family: '"HarmonyOS Sans SC", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif' },
   { value: 'microsoft', label: '微软雅黑', description: 'Windows 中文默认风格', family: '"Microsoft YaHei UI", "Microsoft YaHei", sans-serif' },
