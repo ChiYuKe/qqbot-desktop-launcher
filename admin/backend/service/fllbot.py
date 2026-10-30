@@ -259,6 +259,82 @@ async def plugin_readme(name: str) -> dict[str, Any]:
     return await request("GET", f"/api/plugins/{quote(str(name), safe='')}/readme")
 
 
+_LLM_FIELDS = {
+    "enabled",
+    "default",
+    "base_url",
+    "api_key",
+    "model",
+    "timeout",
+    "max_tokens",
+    "temperature",
+    "max_context_messages",
+    "max_context_chars",
+    "enable_private",
+    "enable_group",
+    "trigger",
+    "trigger_prefix",
+    "persona",
+    "chunk_size",
+    "cooldown_seconds",
+    "system_extra",
+}
+
+
+def _looks_masked(value: Any) -> bool:
+    """判断是不是 FLLBot 返回的打码密钥（``abcd...wxyz`` 或纯 ``*``）。"""
+    text = str(value or "")
+    return "..." in text or (bool(text) and set(text) == {"*"})
+
+
+async def llm_config() -> dict[str, Any]:
+    """读取 LLM 配置（密钥已打码）、可用 provider 与人格列表。"""
+    payload = await request("GET", "/api/config", timeout=8.0)
+    settings = payload.get("config") if isinstance(payload, dict) else {}
+    llm = dict((settings or {}).get("llm") or {}) if isinstance(settings, dict) else {}
+    try:
+        providers = await request("GET", "/api/llm/providers", timeout=5.0)
+    except FllBotError:
+        providers = []
+    try:
+        personas = await request("GET", "/api/personas", timeout=5.0)
+    except FllBotError:
+        personas = []
+    return {
+        "config": llm,
+        "providers": providers if isinstance(providers, list) else [],
+        "personas": [
+            str(item.get("name"))
+            for item in personas
+            if isinstance(item, dict) and item.get("name")
+        ]
+        if isinstance(personas, list)
+        else [],
+    }
+
+
+async def update_llm_config(values: dict[str, Any]) -> dict[str, Any]:
+    """合并写入 ``[llm]``；打码或空的 api_key 视为「不修改」。"""
+    current = await llm_config()
+    llm = dict(current.get("config") or {})
+    for key, value in values.items():
+        if key not in _LLM_FIELDS:
+            continue
+        if key == "api_key" and (not value or _looks_masked(value)):
+            continue
+        llm[key] = value
+    # 当前配置里的 api_key 本来就是打码值，直接回写会覆盖真实密钥。
+    if _looks_masked(llm.get("api_key")):
+        llm.pop("api_key", None)
+    providers = llm.get("providers")
+    if isinstance(providers, dict):
+        for item in providers.values():
+            if isinstance(item, dict) and _looks_masked(item.get("api_key")):
+                item.pop("api_key", None)
+    await request("PATCH", "/api/config", body={"llm": llm}, timeout=10.0)
+    return await llm_config()
+
+
 async def update_plugin_settings(
     name: str,
     values: dict[str, Any],
@@ -286,6 +362,7 @@ __all__ = [
     "connection_info",
     "groups",
     "health",
+    "llm_config",
     "normalize_base_url",
     "plugin_readme",
     "plugin_settings",
@@ -294,6 +371,7 @@ __all__ = [
     "save_connection",
     "set_plugin_enabled",
     "status",
+    "update_llm_config",
     "update_plugin_settings",
     "webui_target",
 ]

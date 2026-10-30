@@ -31,6 +31,10 @@ class FllbotPluginSettingsPayload(BaseModel):
     group_id: int | None = Field(default=None, ge=1)
 
 
+class FllbotLlmPayload(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
 def _translate(error: Exception) -> HTTPException:
     return HTTPException(status_code=getattr(error, "status", 500), detail=str(error))
 
@@ -117,5 +121,22 @@ async def read_groups() -> list[dict[str, Any]]:
 async def read_plugin_readme(name: str) -> dict[str, Any]:
     try:
         return await fllbot.plugin_readme(name)
+    except fllbot.FllBotError as error:
+        raise _translate(error) from error
+
+
+@router.get("/llm")
+async def read_llm_config() -> dict[str, Any]:
+    """LLM 配置（密钥打码）、可用 provider 与人格。"""
+    try:
+        return await fllbot.llm_config()
+    except fllbot.FllBotError as error:
+        raise _translate(error) from error
+
+
+@router.patch("/llm")
+async def write_llm_config(payload: FllbotLlmPayload) -> dict[str, Any]:
+    try:
+        return await fllbot.update_llm_config(payload.values)
     except fllbot.FllBotError as error:
         raise _translate(error) from error

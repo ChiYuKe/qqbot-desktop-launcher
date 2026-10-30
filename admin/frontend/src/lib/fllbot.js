@@ -30,6 +30,11 @@ export const fllbotApi = {
   groups: () => api('/api/fllbot/groups'),
   pluginSettings: (name, groupId) => api(`/api/fllbot/plugins/${enc(name)}/settings${groupQuery(groupId)}`),
   pluginReadme: (name) => api(`/api/fllbot/plugins/${enc(name)}/readme`),
+  llmConfig: () => api('/api/fllbot/llm'),
+  saveLlmConfig: (values) => api('/api/fllbot/llm', {
+    method: 'PATCH',
+    body: JSON.stringify({ values }),
+  }),
   savePluginSettings: (name, values, groupId) => api(`/api/fllbot/plugins/${enc(name)}/settings`, {
     method: 'PATCH',
     body: JSON.stringify(groupId ? { values, group_id: Number(groupId) } : { values }),
