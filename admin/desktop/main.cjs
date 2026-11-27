@@ -44,10 +44,14 @@ if (portableDir) {
 // Only one desktop shell may own the fixed management port and session token.
 // A second launcher otherwise connects to the first launcher's API with a
 // different token and appears as a permanently disconnected console.
-if (!app.requestSingleInstanceLock()) {
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) {
+  console.error('[startup] Could not acquire the single-instance lock; forwarding focus to the existing instance and exiting.')
   app.quit()
   process.exit(0)
 }
+
+console.info('[startup] Single-instance lock acquired.')
 
 function resolveProjectRoot() {
   const candidates = []
@@ -90,10 +94,14 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(() => {
+  console.info('[startup] Electron is ready; creating the main window.')
   configureWindows({ panelDist, iconPath, sessionToken: SESSION_TOKEN })
   registerIpc({ iconPath })
   return createWindow()
-}).catch(error => dialog.showErrorBox('QQBot Desktop Launcher', error.message))
+}).catch(error => {
+  console.error('[startup] Failed to create the desktop window:', error?.stack || error)
+  dialog.showErrorBox('QQBot Desktop Launcher', error.message)
+})
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 app.on('before-quit', event => {

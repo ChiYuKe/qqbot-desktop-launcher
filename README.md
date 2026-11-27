@@ -33,7 +33,7 @@ QQBot Desktop Launcher 是一个面向 Windows 的个人本地 QQ Bot 快速启�
 - 在 NapCat WebUI、AstrBot WebUI 和插件 WebUI 之间切换，嵌入式页面可收起为可拖拽悬浮球
 - 选择或一键配置 NoneBot、AstrBot 和 NapCat 运行资源
 - 管理 NoneBot 与 AstrBot 的插件信息
-- 管理 FLLBot 插件：连接本机 FLLBot 后端，按插件声明的 schema 自动渲染配置表单（全局与按群覆盖）
+- 发现 FLLBot 插件：连接本机 FLLBot 后端，只读展示已加载的插件、处理器与说明，启停与配置仍在 FLLBot WebUI 里做
 - 支持浅色、深色和系统主题，以及主题插件包
 - 桌面控制台插件扩展：plugins/ 目录下的插件可新增导航页面、后端接口、配置弹窗（声明式 settings.json 自动渲染表单）和顶部 WebUI 菜单项，无需重新打包
 - 账号、日志、资源路径和运行配置保存在本机
@@ -64,13 +64,13 @@ npm --prefix admin\desktop ci
 
 ### 启动桌面端
 
-推荐直接运行：
+推荐直接双击项目根目录的 `start-desktop.bat`，也可以在命令行运行：
 
-```powershell
-.\start-desktop.ps1
+```bat
+start-desktop.bat
 ```
 
-脚本会构建前端并启动 Electron 桌面端。桌面端会启动本地 FastAPI 管理服务，再加载 React 管理面板。
+启动脚本会在前端源码有改动时重新构建面板（否则跳过构建直接启动），然后启动 Electron 桌面端。桌面端会启动本地 FastAPI 管理服务，再加载 React 管理面板。
 
 也可以手动启动桌面端：
 
@@ -102,8 +102,9 @@ cd admin
 
 ## FLLBot 插件接入
 
-面板的「插件管理 → FLLBot 插件」可以直接管理本机运行的 FLLBot 后端
-（自研 QQ 机器人后端，默认监听 `127.0.0.1:6701`，与 NoneBot / AstrBot 并列作为机器人框架）。
+面板的「插件管理 → FLLBot 插件」会以只读方式发现本机运行的 FLLBot 后端
+（自研 QQ 机器人后端，默认监听 `127.0.0.1:6701`，与 NoneBot / AstrBot 并列作为机器人框架）
+加载的插件；启停、配置项和 LLM 设置都交给 FLLBot 自己的 WebUI，控制台不再代写。
 
 1. 侧边栏「服务 → FLLBot」选择 FLLBot 目录（含 `pyproject.toml` 与 `fllbot/`），
    面板会自动读取该目录的 `data/admin_token.txt`，不需要手工填令牌。
@@ -113,19 +114,32 @@ cd admin
    cmd /c mklink /J "program\FLLBot" "E:\path\to\FLLBot"
    ```
 
-2. 启动 FLLBot：`python -m fllbot run --root <FLLBot 目录>`
-3. 回到「插件管理 → FLLBot 插件」即可看到插件列表、启停和配置
+2. 在「QQ 账号 → 配置 → 机器人框架」里选 FLLBot 并保存（OneBot 端口会自动对齐到 6701），
+   回到账号页点「启动」即可拉起 FLLBot；日志在账号页的「实时活动 / 日志」里
+3. 回到「插件管理 → FLLBot 插件」即可看到已发现的插件、处理器与说明（只读）
 4. 顶部「切换 WebUI」里还有 **FLLBot WebUI**：内嵌打开 FLLBot 自带的 `/ui` 控制台
    （运行状态、连接、插件、日志），令牌同样由管理服务代填
+
+### 把 FLLBot 用作账号的机器人框架
+
+「QQ 账号 → 配置 → 机器人框架」里可以直接选 FLLBot。选中后启动账号会执行
+`python -m fllbot run --root <FLLBot 目录> --port <OneBot 端口>`，
+NapCat 的反向 WS 自动指向 `ws://127.0.0.1:<端口>/onebot/v11/ws`。
+
+限制：
+
+- FLLBot 目前是单实例：一个进程、一份 `data/`，因此只允许一个账号选择它
+- 保存框架时会自动把 OneBot 端口对齐到 FLLBot 的监听端口（默认 6701）；手动改成别的值会被拒绝
+- 需要先在「服务 → FLLBot」选好目录并确认 `.venv` 可用，否则启动会直接提示
 
 实现要点：
 
 - 面板不直接跨端口访问 FLLBot（前端 CSP 只放行 6700），而是经管理服务代理
-  `/api/fllbot/*`；手动填写的令牌用 Windows DPAPI 加密后存在 `data/admin/fllbot.json`，
-  不会回传到页面，未手动填写时回退到 FLLBot 目录里的 `admin_token.txt`
+  `/api/fllbot/*`；连接地址与令牌只由管理服务持有（令牌默认取自 FLLBot 目录里的
+  `admin_token.txt`），不会回传到页面，插件页也不再提供填写令牌的表单
 - 只允许连接回环地址（`127.0.0.1` / `localhost`），避免代理被当成任意 URL 转发器
-- 配置弹窗完全由插件声明的 schema 驱动（bool / int / float / text / select / 多选 / 列表、
-  密文不回显），支持切换「全局默认」或指定群做覆盖；保存后直接写入 FLLBot 的 SQLite
+- 插件页与 NoneBot / AstrBot tab 一致，只做发现：列表、处理器、配置项数量和 README 都来自
+  `/api/plugins`，页面上不提供启停与配置入口，需要修改时点「打开 FLLBot WebUI」
 
 ## Windows 打包
 
@@ -152,13 +166,15 @@ npm run dist:win
 
 ## 项目结构
 
+完整的分层职责、依赖规则和新增功能放置约定见 [项目架构规范](docs/ARCHITECTURE.md)；控制台扩展见 [插件统一框架](docs/PLUGIN_FRAMEWORK.md)。
+
 ```text
 .
 ├── admin/
 │   ├── backend/       FastAPI 管理服务、账号管理、进程和资源配置
 │   ├── frontend/      React/Vite 管理界面
 │   └── desktop/       Electron 桌面宿主和 Windows 打包配置
-├── docs/images/       项目界面截图
+├── docs/               架构规范、插件规范与界面截图
 ├── scripts/            验证与 Windows 后端打包脚本
 ├── data/               本地数据库、配置和日志，运行时生成
 ├── program/            NapCat、NoneBot、AstrBot 等运行资源，运行时生成
@@ -188,7 +204,7 @@ npm run dist:win
 .\scripts\verify.ps1
 ```
 
-该命令会检查 Python 代码、前端 lint、类型检查、前端测试、生产构建和 Electron 文件。测试文件只在本地开发环境存在时执行，发布仓库不依赖测试文件才能完成基础验证。
+该命令会执行架构依赖与插件规范检查、Python 测试和静态检查、前端 lint、类型检查、测试、生产构建和 Electron 检查。架构与接口契约测试随源码维护，持续集成使用同一入口。
 
 ## 数据与隐私
 
@@ -203,3 +219,10 @@ npm run dist:win
 这是一个个人维护的 Windows 本地 UI 项目，当前优先服务本地部署和个人使用场景。第三方协议端、机器人框架、登录流程和签名服务由各自项目维护，版本变化可能影响下载、登录或启动结果。
 
 项目许可证见 [LICENSE](LICENSE)。
+
+
+### 多个 FLLBot 账号
+
+多个 QQ 账号可同时选择 FLLBot，共用一个后端服务与 OneBot 监听端口；每个账号仍拥有独立的 NapCat 登录进程和 WebUI 端口。启动后续账号会复用已有 FLLBot 服务。停止或删除一个账号不影响其他使用中的账号，最后一个账号停止时才关闭共享服务。
+
+“重启账号”只重新连接当前账号；其他账号使用服务期间，“重启框架”会提示先停止其他账号，以免中断共享服务。切换离开 FLLBot 会自动分配独立 OneBot 端口。控制台重启后可重新接管共享服务，并分别恢复各账号运行状态。旧数据库首次升级时会自动备份并迁移端口约束，账号与消息统计保留。

@@ -21,6 +21,16 @@ htmlcov/
 tests/
 admin/frontend/src/test/
 **/*.test.*
+!tests/
+tests/*
+!tests/test_console_plugin_framework.py
+!tests/test_architecture.py
+!tests/test_api_route_contract.py
+!admin/frontend/src/lib/console-plugins.test.js
+!admin/frontend/src/hooks/app-hooks.test.jsx
+!admin/frontend/src/test/
+admin/frontend/src/test/*
+!admin/frontend/src/test/setup.ts
 
 # ===== 本地说明文件 =====
 admin/README.md

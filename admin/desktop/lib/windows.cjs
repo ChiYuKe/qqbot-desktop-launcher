@@ -86,7 +86,10 @@ async function createWindow() {
       additionalArguments: [`--qq-console-token=${sessionToken}`],
     },
   })
-  state.mainWindow.once('ready-to-show', () => state.mainWindow?.show())
+  state.mainWindow.once('ready-to-show', () => {
+    console.info('[startup] Panel is ready; showing the main window.')
+    state.mainWindow?.show()
+  })
   attachMainWindowDiagnostics()
   state.mainWindow.on('close', event => {
     if (state.closingApplication) return
@@ -96,6 +99,7 @@ async function createWindow() {
   })
   createTray(iconPath)
   updateTrayStatus('current')
+  console.info(`[startup] Loading panel from: ${panelDist}`)
   await state.mainWindow.loadFile(panelDist)
   startApiMonitor()
 }

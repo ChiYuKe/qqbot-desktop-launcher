@@ -12,7 +12,7 @@ npm install
 npm run desktop
 ```
 
-以后可以直接双击项目根目录的 `start-desktop.ps1`。
+以后可以直接双击项目根目录的 `start-desktop.bat`。
 
 首次启动初始化：
 

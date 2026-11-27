@@ -12,12 +12,18 @@ if (-not (Test-Path -LiteralPath $python)) {
 
 Push-Location $root
 try {
+    & $python scripts/check_architecture.py
+    if ($LASTEXITCODE -ne 0) { throw "项目架构检查未通过" }
+
+    & $python scripts/manage_plugins.py check
+    if ($LASTEXITCODE -ne 0) { throw "插件规范检查未通过" }
+
     if (Test-Path -LiteralPath $tests) {
         & $python -m pytest
         if ($LASTEXITCODE -ne 0) { throw "pytest 未通过" }
-        & $python -m ruff check admin tests
+        & $python -m ruff check admin tests scripts plugins
     } else {
-        & $python -m ruff check admin
+        & $python -m ruff check admin scripts plugins
     }
     if ($LASTEXITCODE -ne 0) { throw "Ruff 未通过" }
 
