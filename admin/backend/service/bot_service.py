@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import re
 from pathlib import Path
 from uuid import uuid4
 
 import backend.config as runtime_config
 from backend.config import DEFAULT_NAPCAT_PORT, SCRIPT_DIR
+from backend.adapter.launch_script import write_launch_script
 from backend.database.repository import BotRepository
 from backend.database.stats_repository import MessageStatsRepository
 from backend.domain.errors import ConflictError
@@ -21,6 +24,9 @@ FRAMEWORKS = {"nonebot", "astrbot", "fllbot"}
 
 
 class BotService:
+    # Compatibility for existing local callers; script generation lives in the adapter layer.
+    _write_script = staticmethod(write_launch_script)
+
     def __init__(self, repository: BotRepository, manager: BotManager, event_bus: EventBus, stats: MessageStatsRepository) -> None:
         self.repository = repository
         self.manager = manager
@@ -54,7 +60,7 @@ class BotService:
             raise ValueError("Bot 名称不能为空，QQ 号必须是 5-20 位数字")
         if framework not in FRAMEWORKS:
             raise ValueError("机器人框架必须是 NoneBot、AstrBot 或 FLLBot")
-        if self.repository.exists_port(port):
+        if self.repository.exists_port(port, framework=framework):
             raise ConflictError(f"端口 {port} 已被占用")
         if self.repository.exists_qq(qq):
             raise ConflictError("这个 QQ 号已经存在")
@@ -80,18 +86,11 @@ class BotService:
             port += 1
         return port
 
-    def _ensure_single_fllbot(self, exclude_bot_id: str = "") -> None:
-        """FLLBot 目前是单实例：一个进程、一份 data/，因此只允许一个账号使用它。"""
-        others = [bot for bot in self.repository.list() if bot.id != exclude_bot_id and bot.framework == "fllbot"]
-        if others:
-            raise ValueError("FLLBot 目前只支持一个账号实例，请先切换或删除已有的 FLLBot 账号")
-
     @staticmethod
     def _fllbot_port() -> int:
         return fllbot_service.resolved_port()
 
     def _ensure_fllbot_instance(self, port: int) -> None:
-        self._ensure_single_fllbot()
         expected = self._fllbot_port()
         if int(port) != expected:
             raise ValueError(f"FLLBot 实例固定监听 {expected}，请把 OneBot 连接端口设为 {expected}")
@@ -99,57 +98,9 @@ class BotService:
     def _create_script(self, bot_id: str, port: int, framework: str) -> Path:
         SCRIPT_DIR.mkdir(parents=True, exist_ok=True)
         script = SCRIPT_DIR / f"{bot_id}.ps1"
-        self._write_script(script, bot_id, port, framework)
+        write_launch_script(script, bot_id, port, framework)
         return script
 
-    @staticmethod
-    def _write_script(script: Path, bot_id: str, port: int, framework: str) -> None:
-        script.parent.mkdir(parents=True, exist_ok=True)
-        root = '$root = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))\n'
-        if framework == "astrbot":
-            content = (
-                root
-                + '$astrbot = if ($env:QQ_ASTRBOT_DIR) { $env:QQ_ASTRBOT_DIR } else { Join-Path $root "program\\AstrBot" }\n'
-                + f'$instance = if ($env:QQ_ASTRBOT_INSTANCE_DIR) {{ $env:QQ_ASTRBOT_INSTANCE_DIR }} else {{ Join-Path $astrbot "instances\\{bot_id}" }}\n'
-                + '$python = Join-Path $astrbot ".venv\\Scripts\\python.exe"\n'
-                + 'if (-not (Test-Path $python)) { $python = Join-Path $root ".venv\\Scripts\\python.exe" }\n'
-                + 'if (-not (Test-Path $python)) { $python = "python" }\n'
-                + 'Set-Location $instance\n'
-                + '$env:ASTRBOT_ROOT = $instance\n'
-                + f'$env:ASTRBOT_BOT_ID = "{bot_id}"\n'
-                + f'$env:ASTRBOT_ONEBOT_PORT = "{port}"\n'
-                + '$env:PYTHONIOENCODING = "utf-8"\n'
-                + '$env:PYTHONUTF8 = "1"\n'
-                + '$env:PYTHONUNBUFFERED = "1"\n'
-                + '& $python (Join-Path $astrbot "main.py")\n'
-            )
-        elif framework == "fllbot":
-            content = (
-                root
-                + '$fllbot = if ($env:QQ_FLLBOT_DIR) { $env:QQ_FLLBOT_DIR } else { Join-Path $root "program\\FLLBot" }\n'
-                + '$python = Join-Path $fllbot ".venv\\Scripts\\python.exe"\n'
-                + 'if (-not (Test-Path $python)) { $python = "python" }\n'
-                + 'Set-Location $fllbot\n'
-                + '$env:PYTHONIOENCODING = "utf-8"\n'
-                + '$env:PYTHONUTF8 = "1"\n'
-                + '$env:PYTHONUNBUFFERED = "1"\n'
-                + f'& $python -m fllbot run --root $fllbot --port {port}\n'
-            )
-        else:
-            content = (
-                root
-                + '$nonebot = if ($env:QQ_NONEBOT_DIR) { $env:QQ_NONEBOT_DIR } else { Join-Path $root "program\\NoneBot" }\n'
-                + '$python = Join-Path $root ".venv\\Scripts\\python.exe"\n'
-                + 'if (-not (Test-Path $python)) { $python = "python" }\n'
-                + 'Set-Location $nonebot\n'
-                + '$env:HOST = "127.0.0.1"\n'
-                + f'$env:PORT = "{port}"\n'
-                + '$env:PYTHONIOENCODING = "utf-8"\n'
-                + '$env:PYTHONUTF8 = "1"\n'
-                + '$env:PYTHONUNBUFFERED = "1"\n'
-                + '& $python (Join-Path $nonebot "bot.py")\n'
-            )
-        script.write_text(content, encoding="utf-8")
 
     async def delete(self, bot_id: str) -> None:
         bot = self.manager.get(bot_id)
@@ -166,7 +117,7 @@ class BotService:
     async def action(self, bot_id: str, action: str) -> dict:
         bot = self.manager.get(bot_id)
         if action in {"start", "restart"}:
-            self._write_script(Path(bot.script), bot.id, bot.port, bot.framework)
+            write_launch_script(Path(bot.script), bot.id, bot.port, bot.framework)
         return await self.manager.request_action(bot_id, action)
 
     async def update_password(self, bot_id: str, password: str | None) -> None:
@@ -180,9 +131,9 @@ class BotService:
             raise ValueError("端口必须在 1024-65535 之间")
         if bot.framework == "fllbot" and port != fllbot_service.resolved_port():
             raise ValueError(f"FLLBot 固定使用端口 {fllbot_service.resolved_port()}，无需手动修改")
-        if self.repository.exists_port(port, exclude_bot_id=bot_id):
+        if self.repository.exists_port(port, exclude_bot_id=bot_id, framework=bot.framework):
             raise ConflictError(f"端口 {port} 已被其他 Bot 占用")
-        self._write_script(Path(bot.script), bot.id, port, bot.framework)
+        write_launch_script(Path(bot.script), bot.id, port, bot.framework)
         self.repository.update_port(bot_id, port)
         updated = self.repository.get(bot_id)
         if updated:
@@ -199,19 +150,26 @@ class BotService:
 
         note = ""
         if framework == "fllbot":
-            self._ensure_single_fllbot(exclude_bot_id=bot_id)
             expected = self._fllbot_port()
             if int(bot.port) != expected:
                 # 切到 FLLBot 时端口由实例决定，顺手把账号端口带过去，免得用户再手动改一次。
-                if self.repository.exists_port(expected, exclude_bot_id=bot_id):
+                if self.repository.exists_port(expected, exclude_bot_id=bot_id, framework="fllbot"):
                     raise ValueError(f"FLLBot 需要端口 {expected}，但该端口已被其他账号占用")
                 old_port = bot.port
-                self.repository.update_port(bot_id, expected)
-                bot = self.repository.get(bot_id) or bot
+                bot = replace(bot, port=expected)
                 note = f"，并把 OneBot 端口从 {old_port} 调整为 {expected}"
 
-        self._write_script(Path(bot.script), bot.id, bot.port, framework)
-        self.repository.update_framework(bot_id, framework)
+        if framework != "fllbot" and (bot.framework == "fllbot" or self.repository.exists_port(bot.port, exclude_bot_id=bot_id, framework=framework)):
+            # Leaving a shared service needs an independent listener port.
+            candidate = 2234
+            while candidate <= 65535 and self.repository.exists_port(candidate, exclude_bot_id=bot_id):
+                candidate += 1
+            if candidate > 65535:
+                raise ConflictError("没有可用的 OneBot 端口")
+            bot = replace(bot, port=candidate)
+            note += f"，独立 OneBot 端口调整为 {candidate}"
+        write_launch_script(Path(bot.script), bot.id, bot.port, framework)
+        self.repository.update_framework_port(bot_id, framework, bot.port)
         updated = self.repository.get(bot_id)
         if updated:
             self.manager.napcat.sync_onebot_port(updated, runtime_config.ensure_onebot_access_token())

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 import subprocess
 import time
 
 import psutil
 
+from backend.adapter.launch_script import write_launch_script
 from backend.adapter.process import (
     EventSink,
     OutputProcessAdapter,
@@ -22,6 +24,16 @@ from backend.domain.models import BotConfig
 class OneBotAdapter(OutputProcessAdapter):
     def __init__(self, sink: EventSink) -> None:
         super().__init__(sink, runtime_config.PROCESS_LOG_DIR, "nonebot")
+
+    @staticmethod
+    def _target(bot: BotConfig) -> BotConfig:
+        return replace(bot, id="fllbot-shared", name="FLLBot", script=str(Path(bot.script).with_name("fllbot-shared.ps1"))) if bot.framework == "fllbot" else bot
+
+    def tracked_for_bot(self, bot: BotConfig) -> psutil.Process | None:
+        return self.tracked_process(self._target(bot).id)
+
+    def forget_for_bot(self, bot: BotConfig) -> None:
+        self.forget(self._target(bot).id)
 
     def prepare(self, bot: BotConfig) -> None:
         if bot.framework == "fllbot":
@@ -44,7 +56,10 @@ class OneBotAdapter(OutputProcessAdapter):
     async def start(self, bot: BotConfig) -> None:
         if self.is_running_for_bot(bot):
             return
-        script = Path(bot.script)
+        script = Path(self._target(bot).script)
+        if bot.framework == "fllbot":
+            # A shared service must outlive deletion of the account that launched it.
+            write_launch_script(script, "fllbot-shared", bot.port, "fllbot")
         if not script.exists():
             raise AdapterUnavailableError("Bot 启动脚本不存在")
 
@@ -69,11 +84,11 @@ class OneBotAdapter(OutputProcessAdapter):
             working_directory = runtime_config.ASTRBOT_DIR
         else:
             working_directory = runtime_config.NONEBOT_DIR
-        log_path = self.prepare_log_path(bot)
+        log_path = self.prepare_log_path(self._target(bot))
         start_position = log_path.stat().st_size
         with log_path.open("a", encoding="utf-8", buffering=1) as output:
             process = subprocess.Popen(
-                ["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                 cwd=working_directory,
                 text=True,
                 encoding="utf-8",
@@ -82,10 +97,11 @@ class OneBotAdapter(OutputProcessAdapter):
                 stdout=output,
                 stderr=subprocess.STDOUT,
             )
-        self.register(bot, process, start_position)
+        self.register(self._target(bot), process, start_position)
 
     def discover(self, bot: BotConfig) -> psutil.Process | None:
-        tracked = self.tracked_process(bot.id)
+        target = self._target(bot)
+        tracked = self.tracked_process(target.id)
         if tracked is not None:
             return tracked
         listener = find_listening_process(bot.port)
@@ -98,11 +114,11 @@ class OneBotAdapter(OutputProcessAdapter):
             else:
                 matches_framework = "bot.py" in command or "nonebot" in command
             if matches_framework:
-                self.attach_external(bot, listener)
+                self.attach_external(target, listener)
                 return listener
-        matches = find_processes_by_command(str(Path(bot.script).resolve()))
+        matches = find_processes_by_command(str(Path(target.script).resolve()))
         if matches:
-            self.attach_external(bot, matches[0])
+            self.attach_external(target, matches[0])
             return matches[0]
         return None
 
@@ -113,6 +129,9 @@ class OneBotAdapter(OutputProcessAdapter):
         return self.discover(bot) is not None
 
     def process_ids_for_bot(self, bot: BotConfig) -> set[int]:
+        if bot.framework == "fllbot":
+            process = self.discover(bot)
+            return {process.pid} if process is not None else set()
         pids = self.process_ids(bot.id)
         process = self.discover(bot)
         if process is not None:

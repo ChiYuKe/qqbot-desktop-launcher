@@ -5,21 +5,23 @@
 目录，包含：
 
 - ``plugin.json``    插件清单（id、名称、版本、前端/后端入口、导航声明）
-- ``frontend.js``    前端入口，向 ``window.__DSH_PLUGINS__`` 注册 React 页面组件
-- ``backend.py``     后端入口，定义 ``register(app)`` 向 FastAPI 应用挂载路由
+- ``README.md`` / ``CHANGELOG.md`` / ``docs/DEVELOPMENT.md`` 用户与开发文档
+- ``frontend/index.js`` 前端入口，向 ``window.__QQBOT_PLUGINS__`` 注册 React 页面组件
+- ``backend/__init__.py`` 后端入口，定义 ``setup(context)``，兼容旧版 ``register(app)``
 - 其他静态资源（CSS、图片等），通过 ``/plugin-assets/<id>/...`` 提供
 
 运行期加载语义：
 
-- 后端：管理服务启动时扫描并 ``import`` 每个插件的 ``backend.py``，调用
-  ``register(app)``；插件可额外提供 ``shutdown()``，在控制台停用时释放子进程等资源；修改后端代码后需要重启管理服务（桌面端会托管重启）。
-- 前端：控制台页面加载时从 ``/api/console-plugins`` 读取清单，再从
-  ``/plugin-assets/<id>/frontend.js`` 动态加载脚本；修改前端代码后刷新页面即可。
+- 后端：管理服务启动时扫描并 ``import`` 每个插件声明的后端入口，调用
+  ``setup(context)``；通过 context.on_cleanup() 或 shutdown() 释放资源；修改后端代码后需要重启管理服务。
+- 前端：控制台页面加载时从 ``/api/console-plugins`` 读取清单，再按清单声明的
+  frontend 路径动态加载脚本；修改前端代码后刷新页面即可。
 """
 
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import logging
 import os
@@ -32,11 +34,14 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any
+from copy import deepcopy
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 
 import backend.config as runtime_config
+from backend.plugin.manifest import validate_manifest
+from backend.plugin.sdk import PluginContext
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -95,11 +100,15 @@ class ConsolePluginRegistry:
         )
         self.plugins: dict[str, dict[str, Any]] = {}
         self.errors: dict[str, str] = {}
+        self._backend_errors: dict[str, str] = {}
         self._states: dict[str, bool] = {}
         self._settings: dict[str, dict[str, Any]] = {}
         self._backend_modules: dict[str, Any] = {}
+        self._backend_routes: dict[str, list[Any]] = {}
+        self._contexts: dict[str, PluginContext] = {}
+        self._loaded_signatures: dict[str, tuple[Any, ...]] = {}
         self._app: FastAPI | None = None
-        self._install_lock = threading.Lock()
+        self._install_lock = threading.RLock()
         self._load_states()
         self._load_settings()
         self.discover()
@@ -112,7 +121,7 @@ class ConsolePluginRegistry:
         and skipped rather than taking the whole control panel down.
         """
         self.plugins = {}
-        self.errors = {}
+        self.errors = dict(self._backend_errors)
         # 先扫用户插件目录，再扫内置插件目录；用户插件覆盖内置同名插件。
         for directory in (self.plugins_dir, self.bundled_plugins_dir):
             if directory is None or not directory.is_dir():
@@ -123,6 +132,11 @@ class ConsolePluginRegistry:
                 manifest = self._read_manifest(entry)
                 if manifest is None:
                     self.errors.setdefault(entry.name, "plugin.json 缺失或无效")
+                    continue
+                try:
+                    manifest = validate_manifest(manifest, entry)
+                except ValueError as error:
+                    self.errors[entry.name] = str(error)
                     continue
                 plugin_id = str(manifest.get("id") or entry.name)
                 if not _PLUGIN_ID_RE.fullmatch(plugin_id):
@@ -135,6 +149,7 @@ class ConsolePluginRegistry:
                 manifest["_dir"] = str(entry)
                 manifest["_bundled"] = directory == self.bundled_plugins_dir
                 self.plugins[plugin_id] = manifest
+        self._backend_errors = {key: value for key, value in self._backend_errors.items() if key in self.plugins}
 
     def _read_manifest(self, directory: Path) -> dict[str, Any] | None:
         path = directory / "plugin.json"
@@ -197,6 +212,10 @@ class ConsolePluginRegistry:
         return normalized
 
     def snapshot(self) -> dict[str, Any]:
+        with self._install_lock:
+            return self._snapshot()
+
+    def _snapshot(self) -> dict[str, Any]:
         """Return the plugin list for the frontend, omitting internal fields."""
         return {
             "plugins": [
@@ -205,6 +224,11 @@ class ConsolePluginRegistry:
                     "folder": Path(str(manifest["_dir"])).name,
                     "enabled": self.is_enabled(plugin_id),
                     "settingsSchema": self._settings_schema_for(plugin_id, manifest),
+                    "backendLoaded": plugin_id in self._backend_modules,
+                    "error": self.errors.get(plugin_id, ""),
+                    "restartRequired": plugin_id in self._loaded_signatures and (
+                        self._loaded_signatures[plugin_id] != self._backend_signature(manifest)
+                    ),
                 }
                 for plugin_id, manifest in self.plugins.items()
             ],
@@ -230,18 +254,21 @@ class ConsolePluginRegistry:
     def refresh(self) -> None:
         """Rescan plugin directories and load newly discovered backends."""
         with self._install_lock:
-            existing_ids = set(self.plugins)
             self.discover()
+            for plugin_id in list(self._backend_modules):
+                if plugin_id not in self.plugins:
+                    self._shutdown_backend_for(plugin_id)
             if self._app is None:
                 return
-            for plugin_id in sorted(set(self.plugins) - existing_ids):
-                if self.is_enabled(plugin_id):
+            for plugin_id in self.plugins:
+                if self.is_enabled(plugin_id) and plugin_id not in self.errors:
                     self._load_backend_for(plugin_id, self._app)
 
     def refresh_snapshot(self) -> dict[str, Any]:
         """Rescan plugins before returning the authenticated plugin list."""
-        self.refresh()
-        return self.snapshot()
+        with self._install_lock:
+            self.refresh()
+            return self.snapshot()
 
 
     def _load_states(self) -> None:
@@ -263,8 +290,9 @@ class ConsolePluginRegistry:
                 encoding="utf-8",
             )
             temporary.replace(runtime_config.CONSOLE_PLUGIN_STATE_FILE)
-        except OSError:
+        except OSError as error:
             _LOGGER.exception("控制台插件启停状态写入失败")
+            raise ValueError("插件启停状态保存失败，请检查数据目录权限") from error
 
     def _load_settings(self) -> None:
         """加载控制台插件配置；文件缺失或损坏时使用插件默认值。"""
@@ -289,16 +317,21 @@ class ConsolePluginRegistry:
                 encoding="utf-8",
             )
             temporary.replace(runtime_config.CONSOLE_PLUGIN_SETTINGS_FILE)
-        except OSError:
+        except OSError as error:
             _LOGGER.exception("控制台插件配置写入失败")
+            raise ValueError("插件配置保存失败，请检查数据目录权限") from error
 
     def get_settings(self, plugin_id: str) -> dict[str, Any]:
         """返回插件配置的副本，避免插件直接修改注册表内部状态。"""
         if plugin_id not in self.plugins:
             raise ValueError(f"插件不存在：{plugin_id}")
-        return dict(self._settings.get(plugin_id, {}))
+        return deepcopy(self._settings.get(plugin_id, {}))
 
     def set_settings(self, plugin_id: str, settings: dict[str, Any]) -> None:
+        with self._install_lock:
+            self._set_settings(plugin_id, settings)
+
+    def _set_settings(self, plugin_id: str, settings: dict[str, Any]) -> None:
         """校验并保存插件配置，然后通知已加载的插件后端。"""
         if plugin_id not in self.plugins:
             raise ValueError(f"插件不存在：{plugin_id}")
@@ -314,14 +347,18 @@ class ConsolePluginRegistry:
 
         previous = self._settings.get(plugin_id, {})
         self._settings[plugin_id] = normalized
-        self._save_settings()
+        try:
+            self._save_settings()
+        except ValueError:
+            self._settings[plugin_id] = previous
+            raise
         if previous == normalized:
             return
         module = self._backend_modules.get(plugin_id)
         on_settings_changed = getattr(module, "on_settings_changed", None)
         if callable(on_settings_changed):
             try:
-                on_settings_changed(dict(normalized))
+                on_settings_changed(deepcopy(normalized))
             except Exception:  # noqa: BLE001 - a settings hook must not break the API
                 _LOGGER.exception("控制台插件 %s 配置变更回调失败", plugin_id)
 
@@ -331,47 +368,78 @@ class ConsolePluginRegistry:
 
     def _shutdown_backend_for(self, plugin_id: str) -> None:
         module = self._backend_modules.pop(plugin_id, None)
-        if module is None:
-            return
+        context = self._contexts.pop(plugin_id, None)
+        if context is not None:
+            context.close()
+        routes = self._backend_routes.pop(plugin_id, [])
+        if self._app is not None:
+            owned = {id(route) for route in routes}
+            self._app.router.routes[:] = [route for route in self._app.router.routes if id(route) not in owned]
+            self._app.openapi_schema = None
+        self._loaded_signatures.pop(plugin_id, None)
         shutdown = getattr(module, "shutdown", None)
-        if not callable(shutdown):
-            return
         try:
-            shutdown()
+            if callable(shutdown):
+                shutdown()
         except Exception:  # noqa: BLE001 - one plugin must not block its own disable action
             _LOGGER.exception("控制台插件 %s 停用清理失败", plugin_id)
+        finally:
+            self._forget_module(plugin_id)
 
     def shutdown_all(self) -> None:
         """管理服务退出时关闭所有已加载插件后端，释放子进程等资源。"""
-        for plugin_id in list(self._backend_modules):
-            self._shutdown_backend_for(plugin_id)
+        with self._install_lock:
+            for plugin_id in reversed(list(self._backend_modules)):
+                self._shutdown_backend_for(plugin_id)
 
     def set_enabled(self, plugin_id: str, enabled: bool) -> None:
+        with self._install_lock:
+            self._set_enabled(plugin_id, enabled)
+
+    def _set_enabled(self, plugin_id: str, enabled: bool) -> None:
         """记录插件启停状态；停用时清理后端，启用时补加载。"""
         if plugin_id not in self.plugins:
             raise ValueError(f"插件不存在：{plugin_id}")
+        previous = self.is_enabled(plugin_id)
+        self._states[plugin_id] = bool(enabled)
+        try:
+            self._save_states()
+        except ValueError:
+            self._states[plugin_id] = previous
+            raise
         if not enabled:
             self._shutdown_backend_for(plugin_id)
-        self._states[plugin_id] = bool(enabled)
-        self._save_states()
         if enabled:
+            self.errors.pop(plugin_id, None)
+            self._backend_errors.pop(plugin_id, None)
             # 插件可能在停用期间未注册后端路由，启用时补加载。
             if self._app is not None:
                 self._load_backend_for(plugin_id, self._app)
 
+    @staticmethod
+    def _backend_signature(manifest: dict[str, Any]) -> tuple[Any, ...]:
+        path = Path(manifest["_dir"]) / str(manifest.get("backend") or "")
+        try:
+            stat = path.stat()
+            return (str(path), stat.st_mtime_ns, stat.st_size, manifest.get("version"))
+        except OSError:
+            return (str(path), None)
+
+    @staticmethod
+    def _module_name(plugin_id: str) -> str:
+        return "console_plugin_" + plugin_id.encode("utf-8").hex()
+
+    def _forget_module(self, plugin_id: str) -> None:
+        name = self._module_name(plugin_id)
+        for key in list(sys.modules):
+            if key == name or key.startswith(name + "."):
+                sys.modules.pop(key, None)
+
     # ---- 后端加载 -------------------------------------------------------
 
     def load_backend(self, app: FastAPI) -> None:
-        """Import each plugin's ``backend.py`` and call ``register(app)``.
-
-        Plugins are loaded on the management-service startup path.  The plugin
-        directory is added to ``sys.path`` so a plugin can import sibling
-        modules.  Each backend module is expected to expose ``register(app)``.
-        Disabled plugins are skipped so their routes stay unregistered.
-        """
+        """Load enabled plugins as isolated packages; setup(context) is preferred."""
         self._app = app
-        if str(self.plugins_dir) not in sys.path:
-            sys.path.insert(0, str(self.plugins_dir))
         for plugin_id, manifest in self.plugins.items():
             if not self.is_enabled(plugin_id):
                 _LOGGER.info("控制台插件 %s 已停用，跳过其后端加载", plugin_id)
@@ -380,6 +448,8 @@ class ConsolePluginRegistry:
 
     def _load_backend_for(self, plugin_id: str, app: FastAPI) -> bool:
         """加载单个插件后端并注册到 app；成功返回 True。"""
+        if plugin_id in self._backend_modules:
+            return True
         manifest = self.plugins.get(plugin_id)
         if manifest is None:
             return False
@@ -391,23 +461,49 @@ class ConsolePluginRegistry:
         if module_path is None:
             self.errors[plugin_id] = f"后端入口不存在：{backend_name}"
             return False
+        before = {id(route) for route in app.router.routes}
+        context = PluginContext(plugin_id, self, app)
+        module = None
         try:
             # 插件 id 可能包含连字符等字符，不适合直接作为 Python 模块名。
-            safe_module_name = re.sub(r"[^A-Za-z0-9_]", "_", f"console_plugin_{plugin_id}")
-            spec = importlib.util.spec_from_file_location(safe_module_name, module_path)
+            safe_module_name = self._module_name(plugin_id)
+            spec = importlib.util.spec_from_file_location(
+                safe_module_name, module_path, submodule_search_locations=[str(module_path.parent)],
+            )
             if spec is None or spec.loader is None:
                 raise ImportError("无法解析后端入口")
             module = importlib.util.module_from_spec(spec)
+            sys.modules[safe_module_name] = module
             spec.loader.exec_module(module)
-            register = getattr(module, "register", None)
+            setup = getattr(module, "setup", None)
+            register = setup if callable(setup) else getattr(module, "register", None)
             if not callable(register):
-                raise ImportError("backend.py 缺少 register(app) 函数")
-            register(app)
+                raise ImportError("后端缺少 setup(context) 或兼容 register(app) 函数")
+            if inspect.iscoroutinefunction(register):
+                raise ImportError("插件 setup/register 必须是同步函数，路由处理器可以使用 async")
+            register(context if callable(setup) else app)
             self._backend_modules[plugin_id] = module
+            self._contexts[plugin_id] = context
+            self._backend_routes[plugin_id] = [route for route in app.router.routes if id(route) not in before]
+            self._loaded_signatures[plugin_id] = self._backend_signature(manifest)
+            self.errors.pop(plugin_id, None)
+            self._backend_errors.pop(plugin_id, None)
+            app.openapi_schema = None
             _LOGGER.info("已加载控制台插件后端 %s", plugin_id)
             return True
         except Exception as error:  # noqa: BLE001 - a broken plugin must not kill the console
+            context.close()
+            shutdown = getattr(module, "shutdown", None)
+            if callable(shutdown):
+                try:
+                    shutdown()
+                except Exception:
+                    _LOGGER.exception("插件加载失败后的清理失败：%s", plugin_id)
+            app.router.routes[:] = [route for route in app.router.routes if id(route) in before]
+            app.openapi_schema = None
+            self._forget_module(plugin_id)
             self.errors[plugin_id] = f"后端加载失败：{error}"
+            self._backend_errors[plugin_id] = self.errors[plugin_id]
             _LOGGER.exception("控制台插件 %s 后端加载失败", plugin_id)
             return False
 
@@ -483,31 +579,7 @@ class ConsolePluginRegistry:
         manifest = self._read_manifest(checkout)
         if manifest is None:
             raise ValueError("Git 仓库根目录必须包含有效的 plugin.json")
-        plugin_id = str(manifest.get("id") or "").strip()
-        if not _PLUGIN_ID_RE.fullmatch(plugin_id):
-            raise ValueError("plugin.json 中的 id 不合法")
-        name = str(manifest.get("name") or "").strip()
-        if not name or len(name) > 120:
-            raise ValueError("plugin.json 中必须提供不超过 120 个字符的 name")
-        for field, suffixes in {
-            "frontend": {".js", ".mjs"},
-            "backend": {".py"},
-            "readme": {".md", ".markdown"},
-        }.items():
-            raw_path = manifest.get(field)
-            if raw_path is None:
-                continue
-            if not isinstance(raw_path, str) or not raw_path.strip():
-                raise ValueError(f"plugin.json 的 {field} 路径无效")
-            relative = raw_path.strip().replace("\\", "/")
-            candidate = (checkout / relative).resolve()
-            try:
-                candidate.relative_to(checkout.resolve())
-            except ValueError as error:
-                raise ValueError(f"plugin.json 的 {field} 路径不能离开插件目录") from error
-            if Path(relative).suffix.lower() not in suffixes or not candidate.is_file():
-                raise ValueError(f"plugin.json 声明的 {field} 文件不存在或类型不正确")
-        return manifest
+        return validate_manifest(manifest, checkout, require_folder=False)
 
     def _clone_git_repository(self, url: str, ref: str | None, checkout: Path) -> None:
         git = shutil.which("git")
@@ -594,8 +666,9 @@ class ConsolePluginRegistry:
             enabled = self.is_enabled(plugin_id)
             backend_declared = bool(manifest.get("backend"))
             backend_loaded = False
-            restart_required = backend_declared and (existing or self._app is None)
-            if backend_declared and enabled and not existing and self._app is not None:
+            was_loaded = plugin_id in self._backend_modules
+            restart_required = backend_declared and (existing or was_loaded or self._app is None)
+            if backend_declared and enabled and not existing and not was_loaded and self._app is not None:
                 backend_loaded = self._load_backend_for(plugin_id, self._app)
                 restart_required = not backend_loaded
             plugin = next(item for item in self.snapshot()["plugins"] if item["id"] == plugin_id)

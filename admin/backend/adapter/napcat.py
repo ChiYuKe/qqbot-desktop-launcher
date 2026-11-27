@@ -181,6 +181,9 @@ class NapCatAdapter(OutputProcessAdapter):
             command_line = [str(item) for item in (info.get("cmdline") or [])]
             command = " ".join(command_line).lower()
             name = str(info.get("name") or "").lower()
+            if executable_name == "node.exe":
+                expected = os.path.normcase(os.path.abspath(runtime_config.NAPCAT_EXE))
+                return any(os.path.normcase(os.path.abspath(item)) == expected for item in command_line)
             return executable_name == name or executable_name in command
         except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, TypeError):
             return False
@@ -222,7 +225,7 @@ class NapCatAdapter(OutputProcessAdapter):
             return
         status = runtime_config.resource_status()["napcat"]
         if not status.get("valid"):
-            raise AdapterUnavailableError("NapCat 资源不完整：需要 NapCatWinBootMain.exe 和可用的 QQ.exe")
+            raise AdapterUnavailableError("NapCat 资源不完整：需要完整的 Node 独立包，或启动器及可用的 QQ.exe")
 
         login_account = quick_login or bot.qq
         environment = os.environ.copy()
@@ -239,6 +242,8 @@ class NapCatAdapter(OutputProcessAdapter):
 
         shell_mode = status.get("mode") == "shell"
         command = [str(runtime_config.NAPCAT_EXE), login_account]
+        if status.get("mode") == "node":
+            command = [str(runtime_config.NAPCAT_EXE), str(runtime_config.NAPCAT_DIR / "index.js"), "-q", login_account]
         if shell_mode:
             qq_path = Path(str(status.get("qq_path") or ""))
             hook_path = runtime_config.NAPCAT_DIR / "NapCatWinBootHook.dll"

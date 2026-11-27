@@ -179,6 +179,9 @@ def _resolve_napcat_paths(configured_path: Path) -> tuple[Path, Path]:
     QQ.exe and use that package root as the cwd.
     """
     configured_path = configured_path.expanduser().resolve()
+    node_root = configured_path.parent if configured_path.is_file() else configured_path
+    if (node_root / "node.exe").is_file() and (node_root / "index.js").is_file() and (node_root / "napcat" / "napcat.mjs").is_file():
+        return node_root, node_root / "node.exe"
     search_roots = [configured_path]
     # Searching the whole parent directory can select a stale NapCat package
     # beside the user's chosen Shell directory. Only widen the search when the
@@ -713,6 +716,11 @@ def napcat_config_directory(create: bool = False) -> Path | None:
     """Locate NapCat's config directory across Shell package layouts."""
     if not NAPCAT_DIR.exists():
         return None
+    if NAPCAT_EXE.name.lower() == "node.exe":
+        directory = NAPCAT_DIR / "napcat" / "config"
+        if create:
+            directory.mkdir(parents=True, exist_ok=True)
+        return directory if directory.is_dir() else None
     candidates: list[Path] = []
     for filename in ("webui.json", "onebot11.json"):
         candidates.extend(path.parent for path in NAPCAT_DIR.rglob(filename))
@@ -739,7 +747,8 @@ def napcat_config_directory(create: bool = False) -> Path | None:
 def resource_status() -> dict[str, object]:
     global NAPCAT_QQ_EXE
     napcat_exe = NAPCAT_EXE
-    qq_exe = installed_qq_path()
+    node_mode = napcat_exe.name.lower() == "node.exe"
+    qq_exe = None if node_mode else installed_qq_path()
     NAPCAT_QQ_EXE = qq_exe
     installer = napcat_installer_path()
     nonebot_valid = (NONEBOT_DIR / "bot.py").exists() and (NONEBOT_DIR / "pyproject.toml").exists()
@@ -747,11 +756,13 @@ def resource_status() -> dict[str, object]:
     fllbot_valid = (FLLBOT_DIR / "pyproject.toml").exists() and (FLLBOT_DIR / "fllbot" / "__init__.py").exists()
     fllbot_token = fllbot_token_file()
     napcat_launcher_exists = napcat_exe.exists()
-    napcat_qq_exists = qq_exe is not None
+    napcat_qq_exists = all((NAPCAT_DIR / name).is_file() for name in (
+        "index.js", "wrapper.node", "QQNT.dll", "package.json", "config.json", "napcat/napcat.mjs",
+    )) if node_mode else qq_exe is not None
     napcat_valid = napcat_launcher_exists and napcat_qq_exists
     napcat_missing = "" if napcat_valid else "qq" if napcat_launcher_exists and not napcat_qq_exists else "launcher"
     direct_qq = NAPCAT_DIR / "QQ.exe"
-    mode = "onekey" if direct_qq.is_file() else "shell" if napcat_launcher_exists else ""
+    mode = "node" if node_mode else "onekey" if direct_qq.is_file() else "shell" if napcat_launcher_exists else ""
     return {
         "initialized": (nonebot_valid or astrbot_valid) and napcat_valid,
         "setup_scope": "per-resource",
@@ -816,14 +827,20 @@ def set_resource_path(kind: str, path: str) -> dict[str, object]:
         candidate, executable = _resolve_napcat_paths(candidate)
         if not executable.exists():
             raise ValueError("选择的目录不是有效的 NapCat 目录（找不到 NapCatWinBootMain.exe）")
-        qq_exe = installed_qq_path(candidate)
-        if qq_exe is None:
+        node_mode = executable.name.lower() == "node.exe"
+        qq_exe = None if node_mode else installed_qq_path(candidate)
+        if node_mode and not all((candidate / name).is_file() for name in (
+            "index.js", "wrapper.node", "QQNT.dll", "package.json", "config.json", "napcat/napcat.mjs",
+        )):
+            raise ValueError("NapCat Node 资源不完整：缺少内置 QQ 运行文件")
+        if not node_mode and qq_exe is None:
             raise ValueError("未检测到 QQ.exe，请先安装 QQ，或选择同时包含 QQ.exe 和 NapCatWinBootMain.exe 的目录")
         NAPCAT_DIR = candidate
         NAPCAT_EXE = executable
         NAPCAT_QQ_EXE = qq_exe
         _resource_paths["napcat_dir"] = str(candidate)
-        _resource_paths["qq_exe"] = str(qq_exe)
+        if qq_exe is not None:
+            _resource_paths["qq_exe"] = str(qq_exe)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     RESOURCE_CONFIG_FILE.write_text(json.dumps(_resource_paths, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return resource_status()

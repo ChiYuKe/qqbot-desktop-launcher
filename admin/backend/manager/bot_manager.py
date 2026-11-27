@@ -93,6 +93,7 @@ class BotManager:
         self._stats_queue: asyncio.Queue[StatsRecord | None] | None = None
         self._stats_task: asyncio.Task[None] | None = None
         self._napcat_start_lock = asyncio.Lock()
+        self._fllbot_operation_lock = asyncio.Lock()
         self._supervisor_task: asyncio.Task[None] | None = None
         self._shutting_down = False
         self.refresh_bot_index()
@@ -102,6 +103,14 @@ class BotManager:
 
     def _lock_for(self, bot_id: str) -> asyncio.Lock:
         return self._locks.setdefault(bot_id, asyncio.Lock())
+
+    def _framework_operation_lock(self, bot: BotConfig) -> asyncio.Lock:
+        return self._fllbot_operation_lock if bot.framework == "fllbot" else asyncio.Lock()
+
+    def _other_fllbot_users(self, bot: BotConfig) -> bool:
+        return any(other.id != bot.id and other.framework == "fllbot"
+                   and (self._runtime_for(other.id).desired_running or self.napcat.discover(other) is not None)
+                   for other in self.repository.list())
 
     def refresh_bot_index(self) -> None:
         self._bot_by_source = {bot.name: bot for bot in self.repository.list()}
@@ -116,7 +125,7 @@ class BotManager:
             # its paired NapCat line is therefore the only reliable source
             # for message statistics. NoneBot already emits a directional
             # framework event, so keep the old de-duplication behavior there.
-            if bot is not None and bot.framework == "astrbot":
+            if bot is not None and bot.framework in {"astrbot", "fllbot"}:
                 self._queue_stats_record(
                     bot.id,
                     message,
@@ -205,6 +214,10 @@ class BotManager:
         plain = _ANSI_RE.sub("", message)
         if any(token in plain for token in ("登录成功", "登录完成", "账号已登录", "安全验证成功")):
             runtime.login_state = "connected"
+        elif re.search(r"NapCat\s+(?:已连接\s*[:：]|生命周期\s*[:：]\s*connect\b)", plain):
+            # FLLBot emits these after the OneBot connection/lifecycle event.
+            # Its wording differs from NoneBot's "OneBot V11 ... connected".
+            runtime.login_state = "connected"
         elif "OneBot V11" in plain and ("connected" in plain.lower() or "连接成功" in plain):
             runtime.login_state = "connected"
         elif any(token in plain for token in ("需要验证码", "登录态已失效", "用户身份已失效", "密码回退需要验证码")):
@@ -224,7 +237,7 @@ class BotManager:
                     break
             onebot = self.onebot.discover(bot)
             napcat = self.napcat.discover(bot)
-            runtime.desired_running = onebot is not None
+            runtime.desired_running = napcat is not None if bot.framework == "fllbot" else onebot is not None
             self._probe_cache[bot.id] = (time.monotonic(), onebot, napcat)
 
     def start_supervisor(self) -> None:
@@ -281,7 +294,7 @@ class BotManager:
         attempt = len(runtime.restart_history)
         runtime.next_restart_at = now + min(60.0, 5.0 * (2 ** (attempt - 1)))
         runtime.failed_health_checks = 0
-        async with self._lock_for(bot.id):
+        async with self._lock_for(bot.id), self._framework_operation_lock(bot):
             if runtime.stop_requested or not runtime.desired_running or self._active_operation(bot.id) is not None:
                 return
             runtime.lifecycle = "restarting"
@@ -312,10 +325,16 @@ class BotManager:
 
     def is_running(self, bot_id: str) -> bool:
         bot = self.get(bot_id)
-        onebot, _ = self._probe(bot, force=True)
+        onebot, napcat = self._probe(bot, force=True)
+        if bot.framework == "fllbot":
+            return napcat is not None or self._runtime_for(bot.id).desired_running
         return onebot is not None
 
     def uptime(self, bot_id: str) -> int:
+        bot = self.get(bot_id)
+        if bot.framework == "fllbot":
+            started = self.napcat.start_time(bot_id)
+            return max(0, int(time.time() - started)) if started and self.napcat.discover(bot) else 0
         return self.onebot.uptime(bot_id)
 
     def snapshot(self, bot: BotConfig) -> dict[str, Any]:
@@ -332,7 +351,7 @@ class BotManager:
                 "restart-napcat": "restarting",
                 "login": "logging_in",
             }.get(operation.action, "starting")
-        elif onebot is not None:
+        elif onebot is not None and (bot.framework != "fllbot" or napcat is not None):
             status = "login_required" if runtime.login_state == "verification_required" else "running"
         elif runtime.last_error:
             status = "error"
@@ -361,7 +380,7 @@ class BotManager:
             "groups": bot.groups,
             "plugins": bot.plugins,
             "password_configured": bool(bot.password_secret),
-            "uptime_seconds": self.onebot.uptime(bot.id),
+            "uptime_seconds": self.uptime(bot.id),
             "managed": True,
             "login_state": runtime.login_state,
             "error": runtime.last_error,
@@ -503,24 +522,25 @@ class BotManager:
         try:
             if wait_for is not None:
                 await asyncio.gather(wait_for, return_exceptions=True)
-            if operation.action == "start":
-                await self._start_now(bot)
-                await self._emit("INFO", bot.name, f"Bot 已启动，监听端口 {bot.port}")
-            elif operation.action == "stop":
-                await self._stop_now(bot)
-                await self._emit("INFO", bot.name, "Bot 已停止（停止）")
-            elif operation.action == "restart":
-                await self._stop_now(bot)
-                await self._start_now(bot)
-                await self._emit("INFO", bot.name, f"Bot 已重启，监听端口 {bot.port}")
-            elif operation.action == "restart-framework":
-                await self._restart_framework_now(bot)
-                await self._emit("INFO", bot.name, f"机器人框架已重启，监听端口 {bot.port}")
-            elif operation.action == "restart-napcat":
-                await self._restart_napcat_now(bot)
-                await self._emit("INFO", bot.name, "NapCat 协议端已重启")
-            operation.status = "succeeded"
-            runtime.last_error = None
+            async with self._framework_operation_lock(bot):
+                if operation.action == "start":
+                    await self._start_now(bot)
+                    await self._emit("INFO", bot.name, f"Bot 已启动，监听端口 {bot.port}")
+                elif operation.action == "stop":
+                    await self._stop_now(bot)
+                    await self._emit("INFO", bot.name, "Bot 已停止（停止）")
+                elif operation.action == "restart":
+                    await self._stop_now(bot)
+                    await self._start_now(bot)
+                    await self._emit("INFO", bot.name, f"Bot 已重启，监听端口 {bot.port}")
+                elif operation.action == "restart-framework":
+                    await self._restart_framework_now(bot)
+                    await self._emit("INFO", bot.name, f"机器人框架已重启，监听端口 {bot.port}")
+                elif operation.action == "restart-napcat":
+                    await self._restart_napcat_now(bot)
+                    await self._emit("INFO", bot.name, "NapCat 协议端已重启")
+                operation.status = "succeeded"
+                runtime.last_error = None
         except asyncio.CancelledError:
             operation.status = "cancelled"
             raise
@@ -540,7 +560,7 @@ class BotManager:
     async def _start_now(self, bot: BotConfig, quick_login: str | None = None) -> None:
         runtime = self._runtime_for(bot.id)
         runtime.desired_running = True
-        if self.onebot.discover(bot) is not None:
+        if self.onebot.discover(bot) is not None and (bot.framework != "fllbot" or self.napcat.discover(bot) is not None):
             return
         runtime.login_state = "unknown"
         runtime.qr_login_requested = False
@@ -558,9 +578,11 @@ class BotManager:
 
     async def _restart_framework_now(self, bot: BotConfig) -> None:
         """Restart only the selected framework, keeping NapCat alive."""
+        if bot.framework == "fllbot" and self._other_fllbot_users(bot):
+            raise OperationError("FLLBot 服务正被其他账号使用；请先停止其他 FLLBot 账号再重启框架，或只重启当前账号")
         pids = self.onebot.process_ids_for_bot(bot)
         remaining = await terminate_processes(pids, timeout=7.0)
-        self.onebot.forget(bot.id)
+        self.onebot.forget_for_bot(bot)
         if remaining:
             raise OperationError(f"机器人框架仍有进程未退出：{', '.join(str(pid) for pid in sorted(remaining))}")
         self.onebot.prepare(bot)
@@ -591,7 +613,7 @@ class BotManager:
         while time.monotonic() < deadline:
             if find_listening_process(bot.port) is not None and self.onebot.discover(bot) is not None:
                 return
-            if self.onebot.tracked_process(bot.id) is None:
+            if self.onebot.tracked_for_bot(bot) is None:
                 raise OperationError(
                     f"Bot「{bot.name}」重启失败：{label} 进程已退出，端口 {bot.port} 未监听"
                 )
@@ -621,7 +643,7 @@ class BotManager:
             napcat_ready = self.napcat.discover(bot) is not None
             if framework_ready and napcat_ready:
                 return
-            if not framework_ready and self.onebot.tracked_process(bot.id) is None:
+            if not framework_ready and self.onebot.tracked_for_bot(bot) is None:
                 raise OperationError(
                     f"Bot「{bot.name}」启动失败：{label} 进程已退出，端口 {bot.port} 未监听"
                 )
@@ -631,9 +653,13 @@ class BotManager:
         raise OperationError(f"Bot「{bot.name}」启动超时：NapCat 进程未保持运行")
 
     async def _stop_now(self, bot: BotConfig) -> None:
-        pids = self.onebot.process_ids_for_bot(bot) | self.napcat.process_ids_for_bot(bot)
+        keep_shared = bot.framework == "fllbot" and self._other_fllbot_users(bot)
+        pids = self.napcat.process_ids_for_bot(bot)
+        if not keep_shared:
+            pids |= self.onebot.process_ids_for_bot(bot)
         remaining = await terminate_processes(pids, timeout=7.0)
-        self.onebot.forget(bot.id)
+        if not keep_shared:
+            self.onebot.forget_for_bot(bot)
         self.napcat.forget(bot.id)
         self._invalidate_probe(bot.id)
         if remaining:
@@ -695,25 +721,26 @@ class BotManager:
         if not use_password:
             runtime.login_state = "verification_required"
         try:
-            napcat_pids = self.napcat.process_ids_for_bot(bot)
-            await terminate_processes(napcat_pids, timeout=7.0)
-            self.napcat.forget(bot.id)
-            if runtime.stop_requested:
-                operation.status = "cancelled"
-                return
-            async with self._napcat_start_lock:
-                await self.napcat.start(bot, quick_login=qq, use_password=use_password)
-            if runtime.stop_requested:
-                operation.status = "cancelled"
-                return
-            if self.onebot.discover(bot) is None:
-                await self.onebot.start(bot)
-            await self._wait_for_ready(bot)
-            runtime.login_state = "unknown" if use_password else "verification_required"
-            self._invalidate_probe(bot.id)
-            operation.status = "succeeded"
-            message = f"已使用 QQ {qq} 发送快速登录指令" if use_password else f"已切换为 QQ {qq} 二维码登录"
-            await self._emit("INFO", bot.name, message)
+            async with self._framework_operation_lock(bot):
+                napcat_pids = self.napcat.process_ids_for_bot(bot)
+                await terminate_processes(napcat_pids, timeout=7.0)
+                self.napcat.forget(bot.id)
+                if runtime.stop_requested:
+                    operation.status = "cancelled"
+                    return
+                async with self._napcat_start_lock:
+                    await self.napcat.start(bot, quick_login=qq, use_password=use_password)
+                if runtime.stop_requested:
+                    operation.status = "cancelled"
+                    return
+                if self.onebot.discover(bot) is None:
+                    await self.onebot.start(bot)
+                await self._wait_for_ready(bot)
+                runtime.login_state = "unknown" if use_password else "verification_required"
+                self._invalidate_probe(bot.id)
+                operation.status = "succeeded"
+                message = f"已使用 QQ {qq} 发送快速登录指令" if use_password else f"已切换为 QQ {qq} 二维码登录"
+                await self._emit("INFO", bot.name, message)
         except asyncio.CancelledError:
             operation.status = "cancelled"
             raise
@@ -759,7 +786,7 @@ class BotManager:
         # Wait without holding the same lock used by lifecycle requests.
         if task is not None:
             await asyncio.gather(task, return_exceptions=True)
-        async with self._lock_for(bot_id):
+        async with self._lock_for(bot_id), self._framework_operation_lock(bot):
             await self._stop_now(bot)
             await self._emit("INFO", bot.name, f"Bot 已停止（{reason}）")
 

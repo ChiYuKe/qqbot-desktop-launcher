@@ -58,6 +58,8 @@ class BotRepository:
     def _initialize(self) -> None:
         with self._connection() as connection:
             apply_migration(connection, self.database_file, "0001-bot-schema-v1", self._migrate_schema)
+            connection.commit()
+            apply_migration(connection, self.database_file, "0003-shared-fllbot-port", self._migrate_shared_port)
 
     @staticmethod
     def _migrate_schema(connection: sqlite3.Connection) -> None:
@@ -81,6 +83,23 @@ class BotRepository:
                 connection.execute("UPDATE bots SET napcat_port = ? WHERE id = ?", (port, row["id"]))
             used.add(port)
             next_port = max(next_port, port + 1)
+
+    @staticmethod
+    def _migrate_shared_port(connection: sqlite3.Connection) -> None:
+        # Keep table replacement and the migration ledger in one transaction.
+        connection.execute("BEGIN IMMEDIATE")
+        # Rebuild the old inline UNIQUE constraint, preserving every account field.
+        connection.execute(SCHEMA.replace("IF NOT EXISTS bots", "bots_shared").replace("port INTEGER NOT NULL UNIQUE", "port INTEGER NOT NULL"))
+        columns = "id, name, qq, port, framework, napcat_port, script, password_secret, groups, plugins, created_at"
+        connection.execute(f"INSERT INTO bots_shared ({columns}) SELECT {columns} FROM bots")
+        connection.execute("DROP TABLE bots")
+        connection.execute("ALTER TABLE bots_shared RENAME TO bots")
+        for event in ("INSERT", "UPDATE OF port, framework"):
+            name = "bots_port_" + ("insert" if event == "INSERT" else "update")
+            connection.execute(f"""CREATE TRIGGER {name} BEFORE {event} ON bots
+                WHEN EXISTS (SELECT 1 FROM bots WHERE id != NEW.id AND port = NEW.port
+                    AND (framework != 'fllbot' OR NEW.framework != 'fllbot'))
+                BEGIN SELECT RAISE(ABORT, 'OneBot port conflicts with another framework'); END""")
 
     def _migrate_legacy_json(self) -> None:
         with self._connection() as connection:
@@ -145,11 +164,12 @@ class BotRepository:
             row = connection.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
         return BotConfig.from_row(row) if row else None
 
-    def exists_port(self, port: int, exclude_bot_id: str | None = None) -> bool:
+    def exists_port(self, port: int, exclude_bot_id: str | None = None, *, framework: str = "") -> bool:
         with self._connection() as connection:
-            if exclude_bot_id:
-                return connection.execute("SELECT 1 FROM bots WHERE port = ? AND id != ?", (port, exclude_bot_id)).fetchone() is not None
-            return connection.execute("SELECT 1 FROM bots WHERE port = ?", (port,)).fetchone() is not None
+            return connection.execute(
+                "SELECT 1 FROM bots WHERE port = ? AND id != ? AND (? != 'fllbot' OR framework != 'fllbot')",
+                (port, exclude_bot_id or "", framework),
+            ).fetchone() is not None
 
     def exists_qq(self, qq: str) -> bool:
         with self._connection() as connection:
@@ -180,6 +200,10 @@ class BotRepository:
     def update_framework(self, bot_id: str, framework: str) -> None:
         with self._connection() as connection:
             connection.execute("UPDATE bots SET framework = ? WHERE id = ?", (framework, bot_id))
+
+    def update_framework_port(self, bot_id: str, framework: str, port: int) -> None:
+        with self._connection() as connection:
+            connection.execute("UPDATE bots SET framework = ?, port = ? WHERE id = ?", (framework, port, bot_id))
 
     def update_napcat_port(self, bot_id: str, port: int) -> None:
         with self._connection() as connection:
