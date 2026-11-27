@@ -1,11 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ExternalLink, Maximize2, Minimize2, RefreshCw } from 'lucide-react'
 import { openExternal } from '../lib/bot.js'
+import { sendFllbotDesktopTheme } from '../lib/fllbot-theme.js'
+
+export function EmbeddedWebUiShell({ title, onClose, onMinimize, onRefresh, externalUrl, children }) {
+  return <section className="embedded-webui-page" aria-label={title}>
+    <div className="embedded-webui-toolbar">
+      <div className="embedded-webui-title">
+        <button type="button" className="embedded-webui-back" onClick={onClose}><ChevronLeft size={15} />返回控制台</button>
+        <span>{title}</span>
+      </div>
+      <div className="embedded-webui-actions">
+        <button type="button" className="soft-button embedded-webui-minimize" onClick={onMinimize} aria-label="收起为悬浮球" data-tooltip="收起为悬浮球"><Minimize2 size={14} /></button>
+        <button type="button" className="soft-button" onClick={onRefresh} aria-label="刷新 WebUI" data-tooltip="刷新"><RefreshCw size={14} /></button>
+        {externalUrl && <button type="button" className="soft-button embedded-webui-external" onClick={() => openExternal(externalUrl)}><ExternalLink size={13} />外部打开</button>}
+      </div>
+    </div>
+    <div className="embedded-webui-frame-wrap">{children}</div>
+  </section>
+}
 
 // 嵌入式 WebUI 页：在控制台内嵌打开 NapCat / AstrBot / 插件 WebUI。
 export function EmbeddedWebUiPage({ target, onClose, onMinimize }) {
   const [frameKey, setFrameKey] = useState(0)
   const [loadedUrl, setLoadedUrl] = useState('')
+  const frameRef = useRef(null)
   const loading = loadedUrl !== target.url
 
   const refresh = () => {
@@ -13,16 +32,27 @@ export function EmbeddedWebUiPage({ target, onClose, onMinimize }) {
     setFrameKey((key) => key + 1)
   }
 
-  return <section className="embedded-webui-page" aria-label={target.title}>
-    <div className="embedded-webui-toolbar">
-      <div className="embedded-webui-title"><button type="button" className="embedded-webui-back" onClick={onClose}><ChevronLeft size={15} />返回控制台</button><span>{target.title}</span></div>
-      <div className="embedded-webui-actions"><button type="button" className="soft-button embedded-webui-minimize" onClick={onMinimize} aria-label="收起为悬浮球" data-tooltip="收起为悬浮球"><Minimize2 size={14} /></button><button type="button" className="soft-button" onClick={refresh} aria-label="刷新 WebUI" data-tooltip="刷新"><RefreshCw size={14} /></button><button type="button" className="soft-button embedded-webui-external" onClick={() => openExternal(target.url)}><ExternalLink size={13} />外部打开</button></div>
-    </div>
-    <div className="embedded-webui-frame-wrap">
+  useEffect(() => {
+    if (target.kind !== 'fllbot') return undefined
+    const syncTheme = () => sendFllbotDesktopTheme(frameRef.current, target)
+    const observer = new MutationObserver(syncTheme)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: [
+      'data-theme', 'data-theme-package', 'data-density', 'data-reduced-motion', 'style',
+    ] })
+    const onReady = (event) => {
+      if (event.source !== frameRef.current?.contentWindow || event.data?.type !== 'fllbot:theme-ready') return
+      if (event.origin !== new URL(target.url).origin) return
+      syncTheme()
+    }
+    window.addEventListener('message', onReady)
+    syncTheme()
+    return () => { observer.disconnect(); window.removeEventListener('message', onReady) }
+  }, [target, frameKey])
+
+  return <EmbeddedWebUiShell title={target.title} onClose={onClose} onMinimize={onMinimize} onRefresh={refresh} externalUrl={target.url}>
       {loading && <div className="embedded-webui-loading">正在加载 {target.kind === 'napcat' ? 'NapCat WebUI' : target.kind === 'astrbot' ? 'AstrBot WebUI' : target.kind === 'fllbot' ? 'FLLBot WebUI' : target.title}…</div>}
-      <iframe key={`${target.url}-${frameKey}`} title={target.title} src={target.url} onLoad={() => setLoadedUrl(target.url)} />
-    </div>
-  </section>
+      <iframe ref={frameRef} key={`${target.url}-${frameKey}`} title={target.title} src={target.url} onLoad={() => { setLoadedUrl(target.url); sendFllbotDesktopTheme(frameRef.current, target) }} />
+  </EmbeddedWebUiShell>
 }
 
 const FLOATING_BUBBLE_SIZE = 48

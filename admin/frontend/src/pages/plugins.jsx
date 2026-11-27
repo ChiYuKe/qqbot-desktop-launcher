@@ -1,22 +1,45 @@
 import { useEffect, useState } from 'react'
-import { Boxes, ChevronDown, ExternalLink, FileText, Folder, GitBranch, Power, Puzzle, RefreshCw, Settings, Star, X } from 'lucide-react'
+import { Boxes, ChevronDown, ExternalLink, FileText, Folder, GitBranch, Power, Puzzle, RefreshCw, Search, Settings, Star, X } from 'lucide-react'
 import { StatusPill } from '../components.jsx'
 import { api } from '../lib/api.js'
 import { PLUGIN_FRAMEWORK_FAVORITE_KEYS } from '../constants.js'
 import { EMPTY_PLUGIN_FRAMEWORKS, openExternal } from '../lib/bot.js'
 import { MarkdownDocument } from '../lib/markdown.jsx'
-import { getPluginSettingsComponent, getPluginSettingsSchema } from '../lib/console-plugins.js'
+import { getPluginError, getPluginSettingsComponent, getPluginSettingsSchema } from '../lib/console-plugins.js'
 import { AutoSettingsForm } from '../settings/auto-plugin-settings.jsx'
+import { SettingsSelect } from '../settings/controls.jsx'
 import { FllbotPluginPanel } from './fllbot-plugins.jsx'
 
 // 插件管理页：NoneBot 插件、AstrBot 插件、控制台插件三个 tab 切换。
-export function PluginPage({ framework = 'nonebot', onFrameworkChange, frameworks = EMPTY_PLUGIN_FRAMEWORKS, consolePlugins = [], refreshing, onRefresh, busy, onToggle, onToggleConsolePlugin, onInstallConsolePlugin, onOpenPluginPage, favorites = {}, onToggleFavorite }) {
+export function PluginPage({ framework = 'nonebot', onFrameworkChange, frameworks = EMPTY_PLUGIN_FRAMEWORKS, consolePlugins = [], refreshing, onRefresh, busy, onToggle, onToggleConsolePlugin, onInstallConsolePlugin, onOpenPluginPage, onOpenFllbotWebUi, onNavigate, favorites = {}, onToggleFavorite }) {
   const [expanded, setExpanded] = useState({ framework: 'nonebot', id: '' })
   const [gitInstallOpen, setGitInstallOpen] = useState(false)
   const [detailPlugin, setDetailPlugin] = useState(null)
   const [settingsPlugin, setSettingsPlugin] = useState(null)
   const [documentation, setDocumentation] = useState({ loading: false, error: '', filename: 'README.md', exists: false, markdown: '' })
   const [fllbotCount, setFllbotCount] = useState(0)
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [discoveryErrors, setDiscoveryErrors] = useState({})
+
+  useEffect(() => {
+    if (framework !== 'console') return undefined
+    let active = true
+    api('/api/console-plugins').then((data) => {
+      if (active) setDiscoveryErrors(data.errors || {})
+    }).catch((error) => {
+      if (active) setDiscoveryErrors({ '插件列表': error.message })
+    })
+    return () => { active = false }
+  }, [framework, consolePlugins])
+
+  const filteredConsolePlugins = consolePlugins.filter((plugin) => {
+    const matchesText = `${plugin.name || ''} ${plugin.id} ${plugin.description || ''} ${plugin.author || ''}`.toLowerCase().includes(query.trim().toLowerCase())
+    const enabled = plugin.enabled !== false
+    const failed = Boolean(plugin.error || getPluginError(plugin.id))
+    return matchesText && (statusFilter === 'all' || (statusFilter === 'enabled' && enabled)
+      || (statusFilter === 'disabled' && !enabled) || (statusFilter === 'error' && failed))
+  })
 
   useEffect(() => {
     if (!detailPlugin) return undefined
@@ -111,7 +134,7 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
       })}
     </div>
 
-    {isFllbot ? <FllbotPluginPanel onCountChange={setFllbotCount} /> : isConsole ? <>
+    {isFllbot ? <FllbotPluginPanel onCountChange={setFllbotCount} onOpenWebUi={onOpenFllbotWebUi} onOpenService={onNavigate ? () => onNavigate('FLLBot') : undefined} /> : isConsole ? <>
       <div className="plugin-summary">
         <div><span>插件总数</span><strong>{consolePlugins.length}</strong></div>
         <div><span>前端页面</span><strong>{consolePlugins.filter((p) => p.frontend).length}</strong></div>
@@ -127,10 +150,25 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
         </div>
       </div>
 
+      <div className="console-plugin-filters" role="search" aria-label="控制台插件筛选">
+        <div className="console-plugin-search">
+          <Search size={16} aria-hidden="true" />
+          <input aria-label="搜索控制台插件" placeholder="搜索名称、标识、作者或描述" value={query} onChange={(event) => setQuery(event.target.value)} />
+          {query ? <button type="button" className="console-plugin-search-clear" onClick={() => setQuery('')} aria-label="清空插件搜索"><X size={14} /></button> : null}
+        </div>
+        <SettingsSelect ariaLabel="筛选插件状态" value={statusFilter} onChange={setStatusFilter} options={[
+          { value: 'all', label: '全部状态' }, { value: 'enabled', label: '已启用' },
+          { value: 'disabled', label: '已停用' }, { value: 'error', label: '加载异常' },
+        ]} />
+        <span className="console-plugin-filter-count" aria-live="polite">{filteredConsolePlugins.length} / {consolePlugins.length}</span>
+      </div>
+      {Object.entries(discoveryErrors).filter(([id]) => !consolePlugins.some((plugin) => plugin.id === id)).map(([id, message]) =>
+        <div className="plugin-notice" role="alert" key={id}>{id}：{message}</div>)}
       <div className="console-plugin-grid">
-        {consolePlugins.length ? consolePlugins.map((plugin) => {
+        {filteredConsolePlugins.length ? filteredConsolePlugins.map((plugin) => {
           const pluginEnabled = plugin.enabled !== false
-          const hasPage = pluginEnabled && Boolean(plugin.frontend && plugin.nav?.key)
+          const pluginError = plugin.error || getPluginError(plugin.id)
+          const hasPage = pluginEnabled && !pluginError && Boolean(plugin.frontend && plugin.nav?.key)
           const isBusy = busy === `console-plugin:${plugin.id}`
           return <article className={`console-plugin-card ${pluginEnabled ? '' : 'disabled'}`} key={plugin.id}>
             <div className="console-plugin-card-main" role="button" tabIndex={0} onClick={() => openConsolePluginDetail(plugin)} onKeyDown={(event) => {
@@ -141,14 +179,17 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
             }} aria-label={`查看插件详情：${plugin.name || plugin.id}`}>
               <div className="console-plugin-card-head">
                 <div className="plugin-icon console-plugin-card-icon"><Boxes size={20} /></div>
-                <StatusPill label={pluginEnabled ? '控制台插件' : '已停用'} state={pluginEnabled ? 'green' : 'muted'} />
+                <StatusPill label={!pluginEnabled ? '已停用' : pluginError ? '加载异常' : plugin.restartRequired ? '待重启' : '已启用'} state={pluginError ? 'red' : pluginEnabled ? 'green' : 'muted'} />
               </div>
               <div className="console-plugin-card-title"><strong>{plugin.name || plugin.id}</strong></div>
               <span className="plugin-module">{plugin.id}{plugin.version ? ` · v${plugin.version}` : ''}{plugin.author ? ` · ${plugin.author}` : ''}</span>
               <p className="console-plugin-card-desc">{plugin.description || '未提供描述'}</p>
+              {pluginError ? <p role="alert">{pluginError}</p> : null}
+              {plugin.restartRequired ? <p>后端文件已更新，重启管理服务后生效。</p> : null}
             </div>
             <div className="console-plugin-card-foot">
               <div className="console-plugin-card-foot-left">
+                {pluginCanConfigure(plugin) ? <button type="button" className="action-button" onClick={() => setSettingsPlugin(plugin)}><Settings size={14} />配置</button> : null}
                 {hasPage ? <button type="button" className="action-button console-plugin-open" onClick={() => onOpenPluginPage?.(plugin.id)}>打开页面</button> : null}
                 {plugin.backend ? <span className="plugin-managed">后端接口</span> : null}
                 {!plugin.frontend && !plugin.backend ? <span className="plugin-managed">仅声明</span> : null}
@@ -157,7 +198,7 @@ export function PluginPage({ framework = 'nonebot', onFrameworkChange, framework
               <button type="button" role="switch" aria-checked={pluginEnabled} className={`plugin-toggle ${pluginEnabled ? 'enabled' : ''}`} onClick={() => onToggleConsolePlugin?.(plugin, !pluginEnabled)} disabled={isBusy} aria-label={pluginEnabled ? '停用插件' : '启用插件'}><Power size={14} />{isBusy ? '保存中' : pluginEnabled ? '停用' : '启用'}</button>
             </div>
           </article>
-        }) : <div className="plugin-empty"><Boxes size={22} /><strong>没有安装控制台插件</strong><span>将插件目录放入项目根目录的 plugins/ 文件夹后刷新本页即可。</span></div>}
+        }) : <div className="plugin-empty"><Boxes size={22} /><strong>{consolePlugins.length ? '没有符合条件的插件' : '没有安装控制台插件'}</strong><span>将插件目录放入项目根目录的 plugins/ 文件夹后刷新本页即可。</span></div>}
       </div>
     </> : <>
       <div className="plugin-summary">

@@ -8,6 +8,19 @@ export function orderLogs(logs) {
   return Array.isArray(logs) ? [...logs].reverse().slice(-500) : []
 }
 
+// 框架进程的日志 source 固定为框架名（多个 FLLBot 账号共用同一个服务），
+// 而账号页只按账号名过滤，因此这里单独把框架日志归到对应账号。
+const FRAMEWORK_LOG_SOURCES = { fllbot: 'FLLBot' }
+
+export function frameworkLogSource(framework) {
+  return FRAMEWORK_LOG_SOURCES[framework] || ''
+}
+
+export function isFrameworkLog(log, bot) {
+  const source = frameworkLogSource(bot?.framework)
+  return Boolean(source) && log?.source === source
+}
+
 function logIdentity(log) {
   const id = String(log?.id || '').trim()
   if (id) return `id:${id}`
@@ -178,7 +191,7 @@ export function findLoginVerification(logs, source) {
   const challengeIndex = candidates.findIndex((log) => /proofWaterUrl|需要验证码|密码回退需要验证码|安全验证/.test(cleanLogMessage(log.message)))
   if (challengeIndex < 0) return null
 
-  const recoveredIndex = candidates.findIndex((log) => /登录成功|登录完成|安全验证成功|二维码登录成功|登录状态.*(?:在线|成功)|账号.*(?:上线|登录成功)|(?:OneBot|NapCat).*连接成功/i.test(cleanLogMessage(log.message)))
+  const recoveredIndex = candidates.findIndex((log) => /登录成功|登录完成|安全验证成功|二维码登录成功|登录状态.*(?:在线|成功)|账号.*(?:上线|登录成功)|(?:OneBot|NapCat).*连接成功|NapCat\s+(?:已连接\s*[:：]|生命周期\s*[:：]\s*connect\b)/i.test(cleanLogMessage(log.message)))
   if (recoveredIndex >= 0 && recoveredIndex < challengeIndex) return null
 
   const challenge = candidates[challengeIndex]

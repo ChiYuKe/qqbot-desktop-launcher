@@ -14,6 +14,8 @@ export const NOTIFICATION_MAX_ITEMS = 50
 export const NOTIFICATION_LEVELS = new Set(['info', 'success', 'warning', 'error'])
 export const NOTIFICATION_FEED_URL = String(import.meta.env.VITE_GITHUB_NOTIFICATION_URL || 'https://raw.githubusercontent.com/ChiYuKe/qqbot-desktop-launcher/master/notifications.json').trim()
 export const NOTIFICATION_SOURCE = 'GitHub'
+export const OFFICIAL_QQBOT_PAGE = '官方 QQBot'
+export const OFFICIAL_QQBOT_WEBUI_TITLE = '官方 QQBot WebUI'
 export const OFFICIAL_RESOURCE_URLS = {
   napcat: 'https://github.com/NapNeko/NapCatQQ/releases',
   nonebot: 'https://nonebot.dev/docs/quick-start',
@@ -42,8 +44,9 @@ export const favoritePageDefinitions = [
   { key: 'page:NoneBot', label: 'NoneBot', icon: SquareTerminal },
   { key: 'page:AstrBot', label: 'AstrBot', icon: Bot },
   { key: 'page:FLLBot', label: 'FLLBot', icon: Cable },
+  { key: `page:${OFFICIAL_QQBOT_PAGE}`, label: OFFICIAL_QQBOT_PAGE, icon: ShieldCheck },
 ]
-export const SECONDARY_PAGE_NAMES = new Set(['系统设置', 'NapCat', 'NoneBot', 'AstrBot', 'FLLBot'])
+export const SECONDARY_PAGE_NAMES = new Set(['系统设置', 'NapCat', 'NoneBot', 'AstrBot', 'FLLBot', OFFICIAL_QQBOT_PAGE])
 export const FONT_OPTIONS = [
   { value: 'system', label: '系统默认', description: 'HarmonyOS Sans SC', family: '"HarmonyOS Sans SC", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif' },
   { value: 'microsoft', label: '微软雅黑', description: 'Windows 中文默认风格', family: '"Microsoft YaHei UI", "Microsoft YaHei", sans-serif' },

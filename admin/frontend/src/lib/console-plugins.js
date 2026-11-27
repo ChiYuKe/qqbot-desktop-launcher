@@ -57,6 +57,8 @@ export function resolvePluginIcon(name) {
 // 缓存注册的插件页面组件和设置组件。
 const _registeredPlugins = new Map()
 const _loadedScripts = new Set()
+const _scriptElements = new Map()
+const _pluginErrors = new Map()
 // 注册事件监听器：插件脚本加载并调用 register() 后触发，宿主据此重新渲染。
 const _listeners = new Set()
 
@@ -84,6 +86,19 @@ export function subscribePlugins(listener) {
  * 插件注册 API（暴露在 window.__DSH_PLUGINS__ 上）。
  */
 const pluginApi = {
+  apiVersion: 1,
+  assetUrl(id, filename) {
+    const base = `http://${window.location.hostname || '127.0.0.1'}:6700`
+    return `${base}/plugin-assets/${encodeURIComponent(id)}/${filename.split('/').map(encodeURIComponent).join('/')}`
+  },
+  addStyle(id, filename) {
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = this.assetUrl(id, filename)
+    link.dataset.pluginId = id
+    document.head.appendChild(link)
+    return () => link.remove()
+  },
   /**
    * 由插件 frontend.js 调用，注册页面组件。
    * @param {object} plugin - 插件注册对象
@@ -93,11 +108,13 @@ const pluginApi = {
    * @param {object|function} [plugin.settings] - 可选，插件配置组件，或配置组件映射
    * @param {Array<object>} [plugin.webuiItems] - 可选，顶部 WebUI 切换菜单项
    */
-  register({ id, pages = {}, settings = {}, webuiItems = [] }) {
+  register({ id, pages = {}, settings = {}, webuiItems = [], dispose }) {
     if (!id) {
       console.error('[控制台插件] 注册失败：缺少 id')
       return
     }
+    const owner = document.currentScript?.dataset?.pluginId
+    if (owner && owner !== id) throw new Error('插件注册 id 与清单不一致')
     const existing = _registeredPlugins.get(id) || {}
     const normalizedSettings = typeof settings === 'function'
       ? settings
@@ -106,7 +123,9 @@ const pluginApi = {
       ...existing,
       pages: { ...existing.pages, ...pages },
       settings: normalizedSettings,
-      webuiItems: [...(existing.webuiItems || []), ...(Array.isArray(webuiItems) ? webuiItems : [])],
+      webuiItems: [...new Map([...(existing.webuiItems || []), ...(Array.isArray(webuiItems) ? webuiItems : [])]
+        .map((item, index) => [item.id || `${index}`, item])).values()],
+      dispose: typeof dispose === 'function' ? dispose : existing.dispose,
     })
     _emitChange()
   },
@@ -144,11 +163,24 @@ export async function setPluginEnabled(api, pluginId, enabled) {
  * @param {string} pluginId
  */
 export function unloadPlugin(pluginId) {
+  try {
+    _registeredPlugins.get(pluginId)?.dispose?.()
+  } catch (error) {
+    console.error(`[控制台插件] ${pluginId} 清理失败`, error)
+  }
   _registeredPlugins.delete(pluginId)
+  _pluginErrors.delete(pluginId)
   for (const key of [..._loadedScripts]) {
-    if (key.startsWith(`${pluginId}:`)) _loadedScripts.delete(key)
+    if (key.startsWith(`${pluginId}:`)) {
+      _loadedScripts.delete(key)
+      _scriptElements.get(key)?.remove()
+      _scriptElements.delete(key)
+    }
   }
   document.querySelectorAll(`script[src*="/plugin-assets/${pluginId}/"]`).forEach((script) => script.remove())
+  document.querySelectorAll('link[data-plugin-id]').forEach((link) => {
+    if (link.dataset.pluginId === pluginId) link.remove()
+  })
   _emitChange()
 }
 
@@ -161,15 +193,33 @@ export function unloadPlugin(pluginId) {
 export function loadPluginScript(pluginId, frontendFile) {
   const scriptKey = `${pluginId}:${frontendFile}`
   if (_loadedScripts.has(scriptKey)) return
+  _loadedScripts.add(scriptKey)
+  _pluginErrors.delete(pluginId)
   const script = document.createElement('script')
-  script.src = `http://127.0.0.1:6700/plugin-assets/${pluginId}/${frontendFile}?v=${Date.now()}`
+  script.dataset.pluginId = pluginId
+  script.src = `${pluginApi.assetUrl(pluginId, frontendFile)}?v=${Date.now()}`
+  _scriptElements.set(scriptKey, script)
   script.onload = () => {
-    _loadedScripts.add(scriptKey)
+    if (_scriptElements.get(scriptKey) !== script) return
+    if (!_registeredPlugins.has(pluginId)) {
+      _pluginErrors.set(pluginId, '前端脚本未正确注册，请检查注册 id 和脚本错误')
+      _emitChange()
+    }
   }
   script.onerror = () => {
+    if (_scriptElements.get(scriptKey) !== script) return
+    _loadedScripts.delete(scriptKey)
+    _scriptElements.delete(scriptKey)
+    script.remove()
+    _pluginErrors.set(pluginId, '前端入口加载失败，刷新后重试')
+    _emitChange()
     console.error(`[控制台插件] 加载 ${pluginId}/${frontendFile} 失败`)
   }
   document.head.appendChild(script)
+}
+
+export function getPluginError(pluginId) {
+  return _pluginErrors.get(pluginId) || ''
 }
 
 /**
@@ -260,6 +310,12 @@ export function getPluginWebUiItems(context = {}) {
 export function initPluginHost(manifests) {
   // 暴露全局注册 API
   window.__DSH_PLUGINS__ = pluginApi
+  window.__QQBOT_PLUGINS__ = pluginApi
+
+  for (const manifest of manifests) {
+    if (manifest.enabled === false && (_registeredPlugins.has(manifest.id)
+      || [..._loadedScripts].some((key) => key.startsWith(`${manifest.id}:`)))) unloadPlugin(manifest.id)
+  }
 
   // 加载每个启用插件的 frontend.js
   for (const manifest of manifests) {

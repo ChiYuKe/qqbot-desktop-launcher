@@ -80,6 +80,10 @@ button:disabled { opacity: .45; cursor: wait; }
 .app-runtime-error-card details.app-runtime-error-stack pre { max-height: 260px; overflow: auto; margin: 0; padding: 0 12px 12px; color: #6b7280; font: 11px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 
 .app-shell { position: relative; height: 100vh; min-height: 0; user-select: none; }
+/* 外壳整体禁用选中只是为了让界面更像桌面应用；弹窗里放的是说明、命令和报错，
+   必须能拖选和 Ctrl+C 复制，否则 README 与错误信息都拿不出去。 */
+.modal-backdrop, .modal-backdrop * { user-select: text; }
+.modal-backdrop button { user-select: none; }
 .app-shell::after { position: fixed; inset: 1px; z-index: 10; pointer-events: none; content: ''; border: 1px solid rgba(54, 48, 88, .08); box-shadow: 0 0 22px rgba(54, 48, 88, .16); }
 .app-topbar { height: 44px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 13px; border-bottom: 1px solid rgba(205, 207, 218, .9); background: linear-gradient(180deg, #f1f1f1 0%, #fafafa 100%); backdrop-filter: blur(20px); -webkit-app-region: drag; user-select: none; }
 .topbar-brand, .topbar-actions, .service-pill, .sidebar-search, .nav-item, .bottom-item, .resource-line span, .detail-title, .detail-actions, .action-button, .soft-button, .summary-row, .status-pill, .conversation-header, .conversation-tools, .command-box, .secondary, .empty-detail .action-button { display: flex; align-items: center; }
@@ -2323,49 +2327,17 @@ body { overflow: hidden; }
 
 /* FLLBot 插件接入 */
 .fllbot-panel { max-width: 1120px; margin: 0 auto; }
-.fllbot-connect { display: grid; gap: 12px; padding: 18px; margin-bottom: 18px; background: var(--panel); border-radius: 10px; box-shadow: var(--card-shadow); }
-.fllbot-connect-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.fllbot-connect-head strong { display: block; color: var(--ink); font-size: 13px; }
-.fllbot-connect-head small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
-.fllbot-connect-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
-.fllbot-connect-field { display: grid; flex: 1 1 240px; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px; }
-.fllbot-connect-field input { height: 38px; padding: 0 11px; color: var(--ink); background: var(--surface-strong); border: 1px solid var(--line); border-radius: 7px; outline: none; font-size: 12px; }
-.fllbot-connect-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
-.fllbot-connect-row .action-button,
-.fllbot-connect-row .secondary { height: 38px; }
-.fllbot-connect-hint { color: var(--muted); font-size: 10px; line-height: 1.6; }
+.plugin-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
 .fllbot-plugin-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
 .fllbot-badge { padding: 2px 7px; color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 999px; font-size: 10px; font-style: normal; }
-.fllbot-settings-modal { width: min(620px, calc(100vw - 36px)); }
-.fllbot-settings-scope { display: grid; gap: 7px; padding-bottom: 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
-.fllbot-settings-scope > span { color: var(--muted); font-size: 11px; }
-.fllbot-settings-scope small { color: var(--muted); font-size: 10px; line-height: 1.6; }
-.fllbot-field { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
-.fllbot-field:last-of-type { border-bottom: 0; }
-.fllbot-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); font-size: 12px; font-weight: 600; }
-.fllbot-field-badges { display: flex; flex-wrap: wrap; gap: 5px; }
-.fllbot-field-badges em { padding: 1px 6px; color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 999px; font-size: 9px; font-style: normal; font-weight: 400; }
-.fllbot-field small { color: var(--muted); font-size: 10px; line-height: 1.55; }
-.fllbot-field-locked { opacity: .6; }
-.fllbot-field-lock-note { display: inline-flex; align-items: center; gap: 4px; }
-.fllbot-field input[type="text"],
-.fllbot-field input[type="password"],
-.fllbot-field input[type="number"],
-.fllbot-field textarea { width: 100%; padding: 9px 11px; color: var(--ink); background: var(--surface-strong); border: 1px solid var(--line); border-radius: 7px; outline: none; font-size: 12px; }
-.fllbot-field textarea { min-height: 92px; resize: vertical; line-height: 1.6; }
-.fllbot-field input:focus,
-.fllbot-field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); }
-.fllbot-field input:disabled,
-.fllbot-field textarea:disabled { cursor: not-allowed; }
-.fllbot-multiselect { display: flex; flex-wrap: wrap; gap: 8px; }
-.fllbot-multiselect label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; color: var(--ink); background: var(--surface-strong); border: 1px solid var(--line); border-radius: 999px; font-size: 11px; cursor: pointer; }
-.fllbot-multiselect label.disabled { opacity: .6; cursor: not-allowed; }
-.fllbot-multiselect input { width: auto; }
 
 /* 插件说明（README） */
 .fllbot-readme-modal { width: min(760px, 92vw); max-height: 84vh; display: flex; flex-direction: column; padding: 22px 24px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .18); }
 .fllbot-readme-body { min-height: 0; margin-top: 14px; overflow: auto; }
 .fllbot-readme { color: var(--ink); font-size: 12px; line-height: 1.75; }
+.fllbot-readme-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.fllbot-readme-copy { gap: 5px; height: 29px; padding: 0 10px; font-size: 11px; }
+.fllbot-readme-copy.copied { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
 .fllbot-readme h1, .fllbot-readme h2, .fllbot-readme h3, .fllbot-readme h4 { margin: 18px 0 8px; line-height: 1.35; }
 .fllbot-readme h1 { font-size: 18px; }
 .fllbot-readme h2 { font-size: 15px; }
@@ -2383,3 +2355,27 @@ body { overflow: hidden; }
 .fllbot-readme hr { margin: 16px 0; border: 0; border-top: 1px solid var(--line); }
 .fllbot-readme a { color: var(--accent); text-decoration: none; }
 
+/* 插件列表标题右侧的动作区 */
+.plugin-list-actions { display: flex; align-items: center; gap: 12px; }
+.plugin-list-actions button { display: inline-flex; align-items: center; gap: 6px; }
+/* Console plugin search and management controls. */
+.console-plugin-filters {
+  color: var(--muted);
+}
+.console-plugin-search {
+  color: var(--muted);
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.console-plugin-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.console-plugin-search input { color: var(--ink); background: transparent; border: 0; outline: none; }
+.console-plugin-search input::placeholder { color: var(--subtle); }
+.console-plugin-search-clear { color: var(--muted); background: transparent; border: 0; border-radius: 4px; }
+.console-plugin-search-clear:hover { color: var(--ink); background: var(--field); }
+.console-plugin-search-clear:focus-visible,
+.console-plugin-filters .settings-font-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
