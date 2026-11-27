@@ -135,6 +135,22 @@ class GatewaySession:
         if not response.json().get("id"):
             raise GatewayError("QQ 未确认消息已发送")
 
+    async def send_group_message(self, group_openid: str, content: str) -> str:
+        """Send a group message without a msg_id (a platform-authorized push)."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", group_openid):
+            raise ValueError("无效的群聊 OpenID")
+        url = f"{API_URL}/v2/groups/{group_openid}/messages"
+        payload = {"content": content, "msg_type": 0}
+        response = await self.client.post(url, headers=await self._headers(), json=payload)
+        if response.status_code == 401:
+            self.invalidate_token()
+            response = await self.client.post(url, headers=await self._headers(), json=payload)
+        response.raise_for_status()
+        message_id = response.json().get("id")
+        if not isinstance(message_id, str) or not message_id:
+            raise GatewayError("QQ 未确认群消息已发送")
+        return message_id
+
     async def events(self) -> AsyncIterator[tuple[str, object]]:
         headers = await self._headers()
         response = await self.client.get(GATEWAY_URL, headers=headers)

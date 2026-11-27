@@ -752,6 +752,7 @@ body {
   padding: 9px 0;
   border-bottom: 1px solid var(--line);
   font-size: 12px;
+  cursor: text;
 }
 
 .official-qqbot-log-feed time, .official-qqbot-log-feed code {
@@ -916,6 +917,66 @@ body {
 }
 
 .official-qqbot-plugin-result[data-status="error"] {
+  color: var(--red);
+}
+
+.official-qqbot-plugin-settings {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.official-qqbot-plugin-settings summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.official-qqbot-plugin-settings form {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.official-qqbot-plugin-settings p,
+.official-qqbot-plugin-settings label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.official-qqbot-plugin-settings p code {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.official-qqbot-plugin-settings label {
+  display: grid;
+  gap: 5px;
+}
+
+.official-qqbot-plugin-settings input,
+.official-qqbot-plugin-settings textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  color: var(--ink);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+}
+
+.official-qqbot-plugin-settings textarea {
+  resize: vertical;
+}
+
+.official-qqbot-plugin-settings form > button {
+  justify-self: start;
+}
+
+.official-qqbot-plugin-config-error {
   color: var(--red);
 }
 

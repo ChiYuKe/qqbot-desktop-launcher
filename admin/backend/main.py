@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from backend.api.fllbot_routes import router as fllbot_router
 from backend.api.http import configure_http
+from backend.api.official_qqbot_webhook import router as official_qqbot_webhook_router
 from backend.api.routes import router as api_router
 from backend.bootstrap import lifespan
 from backend.config import API_HOST, API_PORT
@@ -23,6 +24,7 @@ def create_app() -> FastAPI:
     )
     configure_http(application)
     application.include_router(api_router)
+    application.include_router(official_qqbot_webhook_router)
     application.include_router(fllbot_router)
     application.include_router(websocket_router)
     application.include_router(assets_router)

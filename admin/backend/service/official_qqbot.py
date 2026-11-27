@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections import OrderedDict, deque
 from contextlib import aclosing
 from datetime import datetime, timezone
@@ -44,6 +45,9 @@ class OfficialQQBotService:
         self._logs: deque[dict[str, str | int | MessageLogDetails]] = deque(maxlen=200)
         self._log_id = 0
         self._plugin_results: dict[str, dict[str, str]] = {}
+        self._session: GatewaySession | None = None
+        self._webhook_lock = asyncio.Lock()
+        self._webhook_deliveries: OrderedDict[str, dict[str, object]] = OrderedDict()
 
     def snapshot(self) -> dict:
         enabled = self._enabled_plugins()
@@ -54,11 +58,13 @@ class OfficialQQBotService:
             "detail": self._detail,
             "events": list(self._events),
             "logs": list(self._logs),
+            "git_push_config": self._git_push_config_snapshot(),
             "plugins": [
                 {
                     "id": plugin.id,
                     "name": plugin.name,
                     "command": plugin.command,
+                    "kind": plugin.kind,
                     "description": plugin.description,
                     "enabled": plugin in enabled,
                     "last_result": self._plugin_results.get(plugin.id),
@@ -98,8 +104,141 @@ class OfficialQQBotService:
             config = {**self._config, "enabled_plugins": sorted(current)}
             _write_json_atomic(self._path, config)
             self._config = config
-            self._log("INFO", "插件", f"{plugin.name}（{plugin.command}）{'已启用' if enabled else '已停用'}")
+            label = plugin.command or "GitHub Webhook"
+            self._log("INFO", "插件", f"{plugin.name}（{label}）{'已启用' if enabled else '已停用'}")
             return self.snapshot()
+
+    def _git_push_config_snapshot(self) -> dict[str, object]:
+        settings = self._config.get("git_push_notifier")
+        settings = settings if isinstance(settings, dict) else {}
+        groups = settings.get("group_openids")
+        groups = groups if isinstance(groups, list) else []
+        return {
+            "has_webhook_secret": bool(settings.get("webhook_secret")),
+            "group_openids": "\n".join(str(group) for group in groups),
+            "repository": str(settings.get("repository") or ""),
+            "webhook_path": "/webhooks/official-qqbot/github",
+        }
+
+    def git_push_webhook_settings(self) -> dict[str, object]:
+        """Return decoded webhook credentials for the signature-checking endpoint only."""
+        settings = self._config.get("git_push_notifier")
+        settings = settings if isinstance(settings, dict) else {}
+        protected_secret = settings.get("webhook_secret")
+        try:
+            secret = reveal_secret(protected_secret) if protected_secret else ""
+        except (ValueError, RuntimeError):
+            secret = ""
+        groups = settings.get("group_openids")
+        return {
+            "enabled": any(plugin.id == "git-push-notifier" for plugin in self._enabled_plugins()),
+            "webhook_secret": secret,
+            "group_openids": groups if isinstance(groups, list) else [],
+            "repository": str(settings.get("repository") or ""),
+        }
+
+    async def configure_git_push_notifier(self, webhook_secret: str, group_openids: str, repository: str) -> dict:
+        candidates = [item.strip() for item in re.split(r"[,;\s]+", group_openids) if item.strip()]
+        if not candidates:
+            raise ValueError("请至少填写一个接收群 OpenID")
+        if len(candidates) > 20 or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", item) for item in candidates):
+            raise ValueError("群 OpenID 格式无效，最多可填写 20 个群")
+        normalized_repository = repository.strip()
+        if normalized_repository and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", normalized_repository):
+            raise ValueError("仓库筛选格式应为 owner/repository")
+
+        async with self._lock:
+            current = self._config.get("git_push_notifier")
+            current = current if isinstance(current, dict) else {}
+            saved_secret = current.get("webhook_secret", "")
+            if webhook_secret.strip():
+                saved_secret = protect_secret(webhook_secret.strip())
+            elif not saved_secret:
+                raise ValueError("请填写 GitHub Webhook 密钥")
+            config = {
+                **self._config,
+                "git_push_notifier": {
+                    "webhook_secret": saved_secret,
+                    "group_openids": list(dict.fromkeys(candidates)),
+                    "repository": normalized_repository,
+                },
+            }
+            _write_json_atomic(self._path, config)
+            self._config = config
+            self._log("INFO", "插件", "已保存 Git 推送通知配置")
+            return self.snapshot()
+
+    def record_plugin_result(self, plugin_id: str, status: str, detail: str) -> None:
+        plugin = next((item for item in PLUGINS if item.id == plugin_id), None)
+        if plugin is None:
+            return
+        self._plugin_results[plugin_id] = {
+            "status": status,
+            "detail": detail,
+            "time": datetime.now(timezone.utc).isoformat(),
+        }
+        self._log("ERROR" if status == "error" else "INFO", "插件", f"{plugin.name}（{plugin.command or 'GitHub Webhook'}）{detail}")
+
+    def _trim_webhook_deliveries(self) -> None:
+        while len(self._webhook_deliveries) > 256:
+            removable = next(
+                (key for key, value in self._webhook_deliveries.items() if value.get("status") != "processing"),
+                None,
+            )
+            if removable is None:
+                break
+            self._webhook_deliveries.pop(removable, None)
+
+    async def deliver_git_push(
+        self, delivery_id: str, repository: str, branch: str, commit_count: int, message: str,
+    ) -> dict[str, object]:
+        if not any(plugin.id == "git-push-notifier" for plugin in self._enabled_plugins()):
+            raise GatewayError("Git 推送通知插件已停用")
+        settings = self.git_push_webhook_settings()
+        targets = list(settings["group_openids"])
+        if not targets:
+            raise GatewayError("尚未配置接收群 OpenID")
+
+        async with self._webhook_lock:
+            state = self._webhook_deliveries.get(delivery_id)
+            if state and state.get("status") == "sent":
+                return {"duplicate": True, "sent_to": len(state.get("sent_to", []))}
+            if state and state.get("status") == "processing":
+                return {"duplicate": True, "status": "processing"}
+            if state is None:
+                state = {"status": "processing", "targets": targets, "sent_to": [], "message": message}
+                self._webhook_deliveries[delivery_id] = state
+            else:
+                state["status"] = "processing"
+            self._webhook_deliveries.move_to_end(delivery_id)
+            self._trim_webhook_deliveries()
+            targets = list(state["targets"])
+            sent_to = set(state["sent_to"])
+
+        try:
+            for group_openid in targets:
+                if group_openid in sent_to:
+                    continue
+                await self.send_group_message(group_openid, str(state["message"]))
+                sent_to.add(group_openid)
+                async with self._webhook_lock:
+                    state["sent_to"] = sorted(sent_to)
+            async with self._webhook_lock:
+                state["status"] = "sent"
+                self._trim_webhook_deliveries()
+        except Exception as error:  # noqa: BLE001 - preserve partial delivery state for a GitHub retry
+            response = getattr(error, "response", None)
+            status_code = getattr(response, "status_code", None)
+            detail = f"QQ API HTTP {status_code}" if isinstance(status_code, int) else str(error)[:160] or type(error).__name__
+            async with self._webhook_lock:
+                state["status"] = "failed"
+                self._trim_webhook_deliveries()
+            sent_count = len(sent_to)
+            self.record_plugin_result("git-push-notifier", "error", f"发送失败（{detail}，已发 {sent_count}/{len(targets)} 群）")
+            raise
+
+        self.record_plugin_result("git-push-notifier", "sent", f"已发送到 {len(targets)} 个群：{repository} {branch}（{commit_count} 个提交）")
+        return {"duplicate": False, "sent_to": len(targets)}
 
     async def configure(self, app_id: str, secret: str) -> dict:
         async with self._lock:
@@ -150,9 +289,17 @@ class OfficialQQBotService:
                 self._log("INFO", "服务", "官方 QQBot 已停止")
             return self.snapshot()
 
+    async def send_group_message(self, group_openid: str, content: str) -> str:
+        """Send an authorized proactive group message through the active gateway session."""
+        session = self._session
+        if session is None or self._status != "connected":
+            raise GatewayError("官方 QQBot 未连接")
+        return await session.send_group_message(group_openid, content)
+
     async def _run(self, app_id: str, secret: str) -> None:
         async with httpx.AsyncClient(timeout=10) as client:
             session = GatewaySession(client, app_id, secret)
+            self._session = session
             pending: asyncio.Queue[tuple[CommandPlugin, IncomingMessage, float]] = asyncio.Queue(maxsize=32)
             worker = asyncio.create_task(self._reply_worker(session, pending))
             try:
@@ -160,10 +307,11 @@ class OfficialQQBotService:
             finally:
                 worker.cancel()
                 await asyncio.gather(worker, return_exceptions=True)
+                if self._session is session:
+                    self._session = None
 
     def _record_plugin_result(self, plugin: CommandPlugin, status: str, detail: str) -> None:
-        self._plugin_results[plugin.id] = {"status": status, "detail": detail, "time": datetime.now(timezone.utc).isoformat()}
-        self._log("ERROR" if status == "error" else "INFO", "插件", f"{plugin.name}（{plugin.command}）{detail}")
+        self.record_plugin_result(plugin.id, status, detail)
 
     async def _reply_worker(
         self, session: GatewaySession, pending: asyncio.Queue[tuple[CommandPlugin, IncomingMessage, float]],
@@ -173,6 +321,8 @@ class OfficialQQBotService:
             plugin, message, received_at = await pending.get()
             enabled = self._enabled_plugins()
             if plugin not in enabled:
+                continue
+            if plugin.reply is None:
                 continue
             if clock() - received_at > 30:
                 self._record_plugin_result(plugin, "error", "等待回复超时")

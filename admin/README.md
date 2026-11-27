@@ -67,6 +67,10 @@ cd ..
 
 服务使用正式环境网关，订阅单聊和群聊 @ 事件。「运行日志」显示本次管理服务最近 200 条 QQ 网关、服务和插件记录，可搜索、按级别筛选并暂停自动滚动。收到消息后，日志记录 QQ 提供的群聊和发送者信息、正文预览及附件数量。名称缺失时显示 OpenID，正文预览最多显示 4000 字符。日志保存在内存中。AppSecret 在 Windows 上使用当前用户的 DPAPI 保护。管理 API 退出时连接会关闭，凭证会保留供下次手动启动。
 
-在「插件管理」启用「在线检测」后，单聊发送 `/ping`，或在群里 @ 机器人并发送 `/ping`，即可验证收发。启用「命令帮助」后，`/help` 会列出当前启用的命令。插件默认关闭，开关更改即时生效并保存在本机。管理页会显示每个插件最近一次回复的结果。
+在「插件管理」启用「在线检测」后，单聊发送 `/ping`，或在群里 @ 机器人并发送 `/ping`，即可验证收发。启用「命令帮助」后，`/help` 会列出当前启用的命令。插件默认关闭，开关更改即时生效并保存在本机。管理页会显示插件最近一次运行结果。
 
-内置命令在 `backend/domain/official_qqbot_plugins.py` 注册。新增命令时添加一个返回回复文本的处理函数，并在 `PLUGINS` 中注册唯一的 ID 和命令。
+「Git 推送通知」是 Webhook 插件：在卡片中配置 GitHub Webhook 密钥、接收群 OpenID 和可选仓库筛选，然后在 GitHub 仓库 Webhooks 中设置 `https://你的公网域名/webhooks/official-qqbot/github`，Content type 选择 `application/json`，事件选择 `push`。管理服务默认只监听本机地址，需要由 HTTPS 反向代理或隧道转发到该地址。群 OpenID 可从运行日志中的 `group_openid` 获取（不是 QQ 群号）；Webhook 密钥在 Windows 上使用当前用户的 DPAPI 保护。GitHub compare 链接受 QQ 消息 URL 白名单设置影响。
+
+官方 QQBot 群主动推送能力由 QQ 开放平台控制，接口政策或群设置不允许时，Webhook 会显示发送失败；插件不会绕过平台限制。[QQ 官方发送消息文档](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md)
+
+官方 QQBot 插件在 `backend/domain/official_qqbot_plugins.py` 注册。命令插件使用回复处理函数；Webhook 插件另外在 `backend/api/official_qqbot_webhook.py` 注册公开回调路由，并在 `OfficialQQBotService` 中处理配置和投递。

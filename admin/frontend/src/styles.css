@@ -867,7 +867,8 @@ body { font-weight: 500; }
 }
 
 /* Only the log panel is text-selectable; the shell stays drag-friendly and uncluttered. */
-.activity-feed, .activity-feed * { user-select: text; }
+.activity-feed, .activity-feed *,
+.official-qqbot-log-feed, .official-qqbot-log-feed * { user-select: text; }
 .log-link { color: #2563eb; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
 .log-link:hover { color: #174bb5; }
 .qr-reveal { display: inline-flex; align-items: center; min-height: 28px; margin: 3px 0 2px; padding: 0 10px; color: #5e55c4; background: #f0efff; border: 1px solid #dcd7ff; border-radius: 7px; font-size: 11px; }

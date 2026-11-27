@@ -16,6 +16,12 @@ class PluginStatePayload(BaseModel):
     enabled: StrictBool
 
 
+class GitPushPluginConfigPayload(BaseModel):
+    webhook_secret: SecretStr = Field(default=SecretStr(""), max_length=512)
+    group_openids: str = Field(max_length=2000)
+    repository: str = Field(default="", max_length=200)
+
+
 @router.get("")
 async def status(request: Request) -> dict:
     return request.app.state.official_qqbot.snapshot()
@@ -48,3 +54,13 @@ async def set_plugin_state(plugin_id: str, payload: PluginStatePayload, request:
         return await request.app.state.official_qqbot.set_plugin_enabled(plugin_id, payload.enabled)
     except KeyError as error:
         raise HTTPException(404, "官方 QQBot 插件不存在") from error
+
+
+@router.put("/plugins/git-push-notifier/config")
+async def configure_git_push_plugin(payload: GitPushPluginConfigPayload, request: Request) -> dict:
+    try:
+        return await request.app.state.official_qqbot.configure_git_push_notifier(
+            payload.webhook_secret.get_secret_value(), payload.group_openids, payload.repository,
+        )
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error

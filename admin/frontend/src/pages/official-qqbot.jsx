@@ -37,6 +37,58 @@ function ConnectionStatus({ data, error }) {
   </div>
 }
 
+function GitPushPluginSettings({ config, refresh }) {
+  const [webhookSecret, setWebhookSecret] = useState('')
+  const [groupOpenids, setGroupOpenids] = useState(config?.group_openids || '')
+  const [repository, setRepository] = useState(config?.repository || '')
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  async function save(event) {
+    event.preventDefault()
+    setSaving(true)
+    setNotice('')
+    setError('')
+    try {
+      await api(`${endpoint}/plugins/git-push-notifier/config`, {
+        method: 'PUT',
+        body: JSON.stringify({ webhook_secret: webhookSecret, group_openids: groupOpenids, repository }),
+      })
+      setWebhookSecret('')
+      setNotice('通知配置已保存。')
+      await refresh()
+    } catch (failure) {
+      setError(failure.message || '保存配置失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <details className="official-qqbot-plugin-settings">
+    <summary>配置 GitHub Webhook</summary>
+    <form onSubmit={save}>
+      <p>GitHub 推送回调地址：<code>{config?.webhook_path || '/webhooks/official-qqbot/github'}</code></p>
+      <label>Webhook 密钥
+        <input type="password" value={webhookSecret} onChange={event => setWebhookSecret(event.target.value)}
+          autoComplete="new-password" placeholder={config?.has_webhook_secret ? '已保存，留空保持不变' : '填写 GitHub Webhook Secret'}
+          required={!config?.has_webhook_secret} disabled={saving} />
+      </label>
+      <label>接收群 OpenID
+        <textarea value={groupOpenids} onChange={event => setGroupOpenids(event.target.value)} rows={3}
+          placeholder="每行一个群 OpenID" required disabled={saving} />
+      </label>
+      <label>仓库筛选（可选）
+        <input value={repository} onChange={event => setRepository(event.target.value)}
+          placeholder="owner/repository" disabled={saving} />
+      </label>
+      {notice && <small role="status">{notice}</small>}
+      {error && <small className="official-qqbot-plugin-config-error" role="alert">{error}</small>}
+      <button type="submit" className="secondary" disabled={saving}>{saving ? '保存中…' : '保存配置'}</button>
+    </form>
+  </details>
+}
+
 export function OfficialQQBotPage({ onBack, onOpen }) {
   const { data, error } = useOfficialQQBot()
   return <section className="resource-page">
@@ -125,20 +177,21 @@ export function OfficialQQBotWebUi({ onClose, onMinimize, section, onSectionChan
           <button type="button" className="secondary" onClick={() => onSectionChange('credentials')}><KeyRound size={15} />配置接入凭证</button>
         </section>}
         {section === 'plugins' && <section className="official-qqbot-plugin-area" aria-label="插件列表">
-          <p className="official-qqbot-instructions">启用后可在单聊发送命令，或在群聊 @ 机器人后发送命令。</p>
+          <p className="official-qqbot-instructions">命令插件可在单聊发送命令，或在群聊 @ 机器人后发送命令；Webhook 插件接收外部推送事件。</p>
           {data?.plugins?.length ? <ul className="official-qqbot-plugins">
             {data.plugins.map(plugin => <li className="official-qqbot-plugin-card" key={plugin.id}>
               <div className="official-qqbot-plugin-title">
                 <span className="official-qqbot-plugin-icon" aria-hidden="true"><Puzzle size={18} /></span>
                 <div>
                   <h2>{plugin.name}</h2>
-                  <code>{plugin.command}</code>
+                  <code>{plugin.command || 'GitHub Webhook'}</code>
                 </div>
               </div>
               <p className="official-qqbot-plugin-description">{plugin.description}</p>
               {plugin.last_result && <small className="official-qqbot-plugin-result" data-status={plugin.last_result.status}>
                 {plugin.last_result.detail} · {new Date(plugin.last_result.time).toLocaleTimeString()}
               </small>}
+              {plugin.id === 'git-push-notifier' && <GitPushPluginSettings config={data?.git_push_config} refresh={mutate} />}
               <div className="official-qqbot-plugin-actions">
                 <span>{plugin.enabled ? '已启用' : '已停用'}</span>
                 <button type="button" className="secondary" disabled={busy || unavailable}
