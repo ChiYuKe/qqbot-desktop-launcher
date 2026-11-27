@@ -1,5 +1,14 @@
 # 控制台插件
 
+新插件统一使用 **API 1 + `setup(context)`**，开发接口、目录约定和生命周期见 [统一框架规范](../docs/PLUGIN_FRAMEWORK.md)。
+
+```powershell
+.venv/Scripts/python.exe scripts/manage_plugins.py create my-plugin --name "我的插件"
+.venv/Scripts/python.exe scripts/manage_plugins.py check
+```
+
+目录名必须等于清单 id；导航 key 使用 `page:<id>`。宿主保留 `register(app)` 和 `window.__DSH_PLUGINS__` 兼容入口，新插件前端使用 `window.__QQBOT_PLUGINS__`。
+
 QQBot Desktop Launcher 的桌面控制台支持插件扩展。插件放在项目根目录的
 `plugins/` 下，每个插件是一个独立目录，改插件 **不需要重新打包**：
 
@@ -243,9 +252,9 @@ window.__DSH_PLUGINS__.register({
 `document.head` 动态注入 `<link>` 标签引用（路径为
 `/plugin-assets/<id>/style.css`）。
 
-## 后端插件（backend.py）
+## 后端插件（backend.py，兼容接口）
 
-`backend.py` 定义一个 `register(app)` 函数，在管理服务启动时被调用。
+旧版 `backend.py` 定义一个 `register(app)` 函数，在管理服务启动或插件启用时被调用。新插件使用统一规范中的 `setup(context)`。
 `app` 是 FastAPI 应用实例，插件可以在其中挂载路由。
 
 ```python

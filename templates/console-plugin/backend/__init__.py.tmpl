@@ -1,0 +1,12 @@
+"""Plugin: __PLUGIN_ID__ | Entry: backend | Contract: ../plugin.json.
+
+Keep setup synchronous; release background resources with context.on_cleanup().
+"""
+
+from backend.plugin import PluginContext
+
+from .routes import create_router
+
+
+def setup(context: PluginContext) -> None:
+    context.include_router(create_router(context))

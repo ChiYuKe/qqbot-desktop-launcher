@@ -1,3 +1,4 @@
+/* Plugin: example-plugin | Entry: frontend | Contract: ../plugin.json */
 /* 示例插件前端入口：系统监控页面。
  *
  * 演示插件系统的完整能力：
@@ -15,7 +16,8 @@
   // 动态加载插件自己的样式表（不要求会话令牌）。
   var styleLink = document.createElement('link')
   styleLink.rel = 'stylesheet'
-  styleLink.href = API_BASE + '/plugin-assets/example-plugin/style.css?v=' + Date.now()
+  styleLink.dataset.pluginId = 'example-plugin'
+  styleLink.href = API_BASE + '/plugin-assets/example-plugin/assets/style.css?v=' + Date.now()
   document.head.appendChild(styleLink)
 
   function formatUptime(totalSeconds) {
@@ -55,7 +57,7 @@
     useEffect(function () {
       var disposed = false
       var load = function () {
-        api('/api/plugins/example/overview')
+        api('/api/plugins/example-plugin/overview')
           .then(function (data) {
             if (disposed) return
             setOverview(data)
@@ -65,7 +67,7 @@
           .catch(function (err) {
             if (!disposed) setError(err.message)
           })
-        api('/api/plugins/example/processes')
+        api('/api/plugins/example-plugin/processes')
           .then(function (data) {
             if (disposed) return
             setProcessData({
@@ -99,7 +101,7 @@
       var proc = confirmTarget
       if (!proc) return
       setKilling(true)
-      api('/api/plugins/example/kill', {
+      api('/api/plugins/example-plugin/kill', {
         method: 'POST',
         body: JSON.stringify({ pid: proc.pid, name: proc.name }),
       })

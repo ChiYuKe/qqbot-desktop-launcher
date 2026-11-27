@@ -21,19 +21,24 @@
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/plugins/example/overview` | 返回 CPU、内存、磁盘和 QQBot 运行计数。 |
-| `GET /api/plugins/example/processes` | 返回 QQBot 相关进程及其分组统计。 |
-| `POST /api/plugins/example/kill` | 结束指定进程（危险操作），请求体 `{ pid, name, tree }`。管理后端与桌面控制台等关键进程会被拒绝保护。 |
+| `GET /api/plugins/example-plugin/overview` | 返回 CPU、内存、磁盘和 QQBot 运行计数。 |
+| `GET /api/plugins/example-plugin/processes` | 返回 QQBot 相关进程及其分组统计。 |
+| `POST /api/plugins/example-plugin/kill` | 结束指定进程（危险操作），请求体 `{ pid, name, tree }`。管理后端与桌面控制台等关键进程会被拒绝保护。 |
 
 ## 开发说明
 
-前端入口为 `frontend.js`，后端入口为 `backend.py`。插件目录中可额外放置 `style.css`、图片或字体等静态资源。
+前端入口为 `frontend/index.js`，后端入口为 `backend/__init__.py`。插件目录中可额外放置 `assets/style.css`、图片或字体等静态资源。
 
 ```text
 plugins/example-plugin/
 ├── plugin.json
 ├── README.md
-├── frontend.js
-├── backend.py
-└── style.css
+├── frontend/index.js
+├── backend/__init__.py
+└── assets/style.css
 ```
+
+
+## 插件包开发
+
+包头与入口以 [plugin.json](plugin.json) 为准，维护约定见 [开发说明](docs/DEVELOPMENT.md)，变更见 [更新记录](CHANGELOG.md)。

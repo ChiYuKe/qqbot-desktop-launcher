@@ -1,7 +1,7 @@
 /* 示例插件自定义样式。
  *
  * 插件 frontend.js 通过动态注入 <link> 标签加载本文件。
- * 路径：/plugin-assets/example-plugin/style.css
+ * 路径：/plugin-assets/example-plugin/assets/style.css
  * CSS 选择器加上 .monitor- 前缀避免与宿主样式冲突。
  */
 

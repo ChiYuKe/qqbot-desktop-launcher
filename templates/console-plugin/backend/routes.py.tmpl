@@ -1,0 +1,15 @@
+"""Plugin: __PLUGIN_ID__ | Responsibility: HTTP routes relative to the plugin API."""
+
+from fastapi import APIRouter
+
+from backend.plugin import PluginContext
+
+
+def create_router(context: PluginContext) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/hello")
+    async def hello() -> dict[str, str]:
+        return {"message": str(context.get_settings()["message"])}
+
+    return router

@@ -1,3 +1,4 @@
+# Plugin: deepseek-harness-webui | Entry: backend | Contract: ../plugin.json
 """启动本机 DeepSeek Harness WebUI 的控制台插件后端。"""
 
 from __future__ import annotations
@@ -16,9 +17,10 @@ from typing import Any
 
 import psutil
 from fastapi import APIRouter, HTTPException
+from backend.plugin import PluginContext
 
 
-router = APIRouter(prefix="/api/plugins/deepseek-harness-webui")
+router = APIRouter()
 DEFAULT_DSH_ROOT = Path(r"C:\Users\Administrator\Desktop\Project\deepseek-harness-desktop\deepseek-harness")
 DEFAULT_DSH_PORT = 3080
 _DSH_LOG_SOURCE = "DeepSeek Harness"
@@ -346,17 +348,26 @@ async def start() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
-def register(app) -> None:
+def setup(context: PluginContext) -> None:
     global _dsh_event_bus, _dsh_loop, _dsh_settings_provider
-    _dsh_event_bus = getattr(app.state, "event_bus", None)
-    registry = getattr(app.state, "console_plugin_registry", None)
-    _dsh_settings_provider = getattr(registry, "get_settings", None)
+    state = context.host_state
+    _dsh_event_bus = getattr(state, "event_bus", None)
+    def settings_provider(_plugin_id):
+        return context.get_settings(include_defaults=False)
+
+    _dsh_settings_provider = settings_provider
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        loop = getattr(app.state, "_deepseek_harness_event_loop", None)
+        loop = getattr(state, "_deepseek_harness_event_loop", None)
     if loop is not None and loop.is_running() and not loop.is_closed():
         _dsh_loop = loop
-        app.state._deepseek_harness_event_loop = loop
-    app.state.deepseek_harness_processes = _processes
-    app.include_router(router)
+        state._deepseek_harness_event_loop = loop
+    state.deepseek_harness_processes = _processes
+
+    def cleanup_provider() -> None:
+        if getattr(state, "deepseek_harness_processes", None) is _processes:
+            del state.deepseek_harness_processes
+
+    context.on_cleanup(cleanup_provider)
+    context.include_router(router)

@@ -1,3 +1,4 @@
+# Plugin: example-plugin | Entry: backend | Contract: ../plugin.json
 """示例插件后端入口：系统监控数据接口。
 
 使用 psutil 采集本机资源信息。与全系统监控不同，进程列表只返回与
@@ -15,9 +16,10 @@ from typing import Any
 
 import psutil
 from fastapi import APIRouter, HTTPException, Request
+from backend.plugin import PluginContext
 
 
-router = APIRouter(prefix="/api/plugins/example")
+router = APIRouter()
 
 
 def _fmt_bytes(value: int) -> str:
@@ -350,6 +352,6 @@ async def kill_process(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "pid": pid}
 
 
-def register(app) -> None:
+def setup(context: PluginContext) -> None:
     """挂载示例插件的路由到管理服务。"""
-    app.include_router(router)
+    context.include_router(router)

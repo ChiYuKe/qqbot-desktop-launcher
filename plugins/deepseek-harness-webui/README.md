@@ -29,4 +29,9 @@
 - `DSH_WEB_PORT`：WebUI 端口，默认 `3080`
 - `DSH_SHOW_WINDOW`：是否显示启动命令窗口，`1` / `true` / `yes` / `on` 为显示，默认关闭
 
-修改插件后，前端刷新控制台即可生效；修改 `backend.py` 后需要重启管理服务。
+修改插件后，前端刷新控制台即可生效；修改 `backend/__init__.py` 后需要重启管理服务。
+
+
+## 插件包开发
+
+包头与入口以 [plugin.json](plugin.json) 为准，维护约定见 [开发说明](docs/DEVELOPMENT.md)，变更见 [更新记录](CHANGELOG.md)。

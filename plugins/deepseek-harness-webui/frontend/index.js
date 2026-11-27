@@ -1,3 +1,4 @@
+/* Plugin: deepseek-harness-webui | Entry: frontend | Contract: ../plugin.json */
 (function () {
   'use strict'
 

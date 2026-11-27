@@ -1,6 +1,6 @@
 # 配置渲染示例
 
-这是一个**纯声明式**演示插件，不含任何 `frontend.js` 或 `backend.py`。它只通过
+这是一个**纯声明式**演示插件，不含任何 `frontend/index.js` 或 `backend/__init__.py`。它只通过
 插件目录里的 [`settings.json`](settings.json) 声明配置模式，宿主据此自动渲染
 插件管理页中的“配置”弹窗。
 
@@ -31,6 +31,10 @@
 ## 说明
 
 - 该插件没有声明导航（`nav`），因此不会出现在左侧菜单，只提供配置入口。
-- 想测试后端消费配置，可复制本目录并补上 `backend.py`，通过
+- 想测试后端消费配置，可复制本目录并补上 `backend/__init__.py`，通过
   `GET /api/console-plugins/settings-demo/settings` 读取用户保存的值。
 - 完整字段类型与属性说明见 plugins 根目录的 `README.md`。
+
+## 插件包开发
+
+包头与入口以 [plugin.json](plugin.json) 为准，维护约定见 [开发说明](docs/DEVELOPMENT.md)，变更见 [更新记录](CHANGELOG.md)。

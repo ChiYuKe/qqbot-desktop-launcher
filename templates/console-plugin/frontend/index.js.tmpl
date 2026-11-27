@@ -1,0 +1,32 @@
+/**
+ * Plugin: __PLUGIN_ID__
+ * Entry: frontend | Contract: ../plugin.json
+ * Use props.api for authenticated calls; clean component effects on unmount.
+ */
+(function () {
+  'use strict'
+  const id = __PLUGIN_ID_JSON__
+  const React = window.React
+  const host = window.__QQBOT_PLUGINS__
+  const removeStyle = host.addStyle(id, 'assets/style.css')
+
+  function Page({ api }) {
+    const [message, setMessage] = React.useState('正在加载…')
+    React.useEffect(() => {
+      let active = true
+      const endpoint = __HAS_BACKEND_JSON__
+        ? '/api/plugins/' + id + '/hello'
+        : '/api/console-plugins/' + id + '/settings'
+      api(endpoint)
+        .then((data) => {
+          if (active) setMessage(data.message || data.settings?.message || '你好，插件已就绪！')
+        })
+        .catch((error) => { if (active) setMessage(error.message) })
+      return () => { active = false }
+    }, [api])
+    return React.createElement('section', { 'data-plugin-id': id },
+      React.createElement('h1', null, message))
+  }
+
+  host.register({ id, pages: { ['page:' + id]: Page }, dispose: removeStyle })
+})()
